@@ -222,10 +222,19 @@ object BankAlertParser {
     /** Words just before a sum that make it something other than the payment. */
     private val NOT_THE_PAYMENT = listOf("balance", "available", "limit", "overdraft", "remaining", "left to spend")
 
+    /**
+     * A security message — a one-time code, "approve this payment", a log-in.
+     * Never a payment, and never kept, even in the list of alerts not read.
+     */
+    fun isSecurityMessage(title: String?, text: String?): Boolean =
+        SECURITY.containsMatchIn(listOfNotNull(title, text).joinToString(" ").lowercase())
+
+    private val SECURITY = Regex("""\b(code|passcode|one-time|otp|verify|verification|confirm it's you|log ?in|logged in|sign in|approve)\b""")
+
     /** Alerts that mention money but are not a payment that has happened. */
     private val NOT_A_PAYMENT = listOf(
         Regex("""\b(declined|unsuccessful|failed|rejected|couldn't|could not|wasn't|was not|not been|cancelled)\b"""),
-        Regex("""\b(code|passcode|one-time|otp|verify|verification|confirm it's you|log ?in|logged in|sign in|approve)\b"""),
+        SECURITY,
         Regex("""\b(will be|is due|are due|due on|due tomorrow|upcoming|scheduled|reminder|going to|tomorrow|requested|requesting|request)\b"""),
         Regex("""\b(statement is ready|balance update|daily balance|low balance)\b"""),
     )

@@ -90,7 +90,12 @@ class LivePaymentRepository @Inject constructor(
         val settings = settingsRepository.settings.first()
         if (outcome == Outcome.OFF || outcome == Outcome.ADDED) return
         if (app !in BankApps.KNOWN && app !in settings.liveAlertApps) return
-        val words = listOfNotNull(title, text).joinToString(" — ").replace(Regex("""\s+"""), " ").trim()
+        // A security code is never written down, not even as "not read".
+        if (BankAlertParser.isSecurityMessage(title, text)) return
+        // Account numbers and any long run of digits masked before it's kept.
+        val words = com.rhys.financetracker.domain.claude.ClaudeText.maskNumbers(
+            listOfNotNull(title, text).joinToString(" — ").replace(Regex("""\s+"""), " ").trim(),
+        ).replace(Regex("""(?<![\d£.,])\d{6}(?![\d.,])"""), "••••••")
         val (said, detail) = when (outcome) {
             Outcome.NOT_A_PAYMENT ->
                 if ('£' in words) "Not read as a payment" to words.take(MAX_LOGGED) else return

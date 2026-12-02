@@ -27,6 +27,8 @@ data class BudgetPlan(
     /** For an aim: it follows the last few months' spending. */
     val followAverage: Boolean = false,
     val goal: LineGoal = LineGoal.SPEND_AT_MOST,
+    /** Something counts towards it: a category, or a loan or saver. A line with nothing chosen isn't scored. */
+    val linked: Boolean = true,
 )
 
 /** Where a month's budget for a line came from. */
@@ -117,9 +119,20 @@ data class MonthScore(
     /** Kept to, as a percentage of the lines; null with nothing to score. */
     val percent: Int?,
     val grade: Grade?,
+    /** How far over the aims can go and still count: a fifth of each aim. */
+    val slackMinor: Long = 0L,
+    /** Any payments are in for the month: a month before statements began scores nothing. */
+    val hasPayments: Boolean = true,
 ) {
     /** Under the spending budget overall: positive is money left, negative over. */
     val leftMinor: Long get() = budgetMinor - spentMinor
+
+    /**
+     * Over the budget in a way that counts — more than the aims' fifth
+     * allows — as the score judges it, so a month isn't called over for
+     * fuel a little above its aim.
+     */
+    val wentOver: Boolean get() = hasPayments && counted > 0 && spentMinor > budgetMinor + slackMinor
 }
 
 /** A budget that doesn't match what happens, and what it could be. */
@@ -169,7 +182,7 @@ object BudgetMaths {
 
     /** Whether [actual] keeps to [budget] for [plan], with the month over or [inProgress]. */
     fun status(plan: BudgetPlan, budget: Long, actual: Long, inProgress: Boolean): LineStatus = when {
-        budget <= 0 -> LineStatus.NO_BUDGET
+        !plan.linked || budget <= 0 -> LineStatus.NO_BUDGET
         plan.goal == LineGoal.PUT_ASIDE_AT_LEAST -> when {
             actual >= budget -> LineStatus.MET
             inProgress -> LineStatus.NOT_YET
@@ -195,8 +208,8 @@ object BudgetMaths {
     }
 
     /** How [month] did across [results]. */
-    fun score(month: YearMonth, results: List<LineResult>, inProgress: Boolean): MonthScore {
-        val counted = results.filter { it.counts }
+    fun score(month: YearMonth, results: List<LineResult>, inProgress: Boolean, hasPayments: Boolean = true): MonthScore {
+        val counted = if (hasPayments) results.filter { it.counts } else emptyList()
         val kept = counted.count { it.kept }
         val spending = counted.filter { it.plan.goal == LineGoal.SPEND_AT_MOST }
         val percent = if (counted.isEmpty()) null else (counted.sumOf { it.credit } * 100.0 / counted.size).roundToInt()
@@ -209,6 +222,8 @@ object BudgetMaths {
             spentMinor = spending.sumOf { it.actualMinor },
             percent = percent,
             grade = percent?.let(::gradeOf),
+            slackMinor = spending.filter { it.plan.aim }.sumOf { Math.round(it.budgetMinor * AIM_TOLERANCE) },
+            hasPayments = hasPayments,
         )
     }
 
@@ -225,7 +240,7 @@ object BudgetMaths {
      */
     fun streak(scores: List<MonthScore>): Int =
         scores.filterNot { it.inProgress }
-            .takeWhile { it.counted > 0 && it.spentMinor <= it.budgetMinor }
+            .takeWhile { it.counted > 0 && !it.wentOver }
             .size
 
     /**

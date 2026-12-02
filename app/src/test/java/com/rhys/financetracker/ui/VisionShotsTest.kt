@@ -155,13 +155,13 @@ class VisionShotsTest {
             streak = 1,
             suggestions = emptyList(),
             columns = listOf(
-                com.rhys.financetracker.data.repository.BudgetColumn(1, "Rhys"),
-                com.rhys.financetracker.data.repository.BudgetColumn(2, "Hannah"),
+                com.rhys.financetracker.data.repository.BudgetColumn(1, "Sam"),
+                com.rhys.financetracker.data.repository.BudgetColumn(2, "Alex"),
             ),
             columnScores = columnScores,
         )
         com.rhys.financetracker.ui.budget.BudgetScoreCard(overview)
-        com.rhys.financetracker.ui.budget.BudgetSheet(overview, onLine = {}, onCell = { _, _ -> })
+        com.rhys.financetracker.ui.budget.BudgetSheet(overview, onLine = {}, onFigure = { _, _ -> })
         com.rhys.financetracker.ui.budget.BudgetGraph(overview.history, month, onMonth = {})
     }
 

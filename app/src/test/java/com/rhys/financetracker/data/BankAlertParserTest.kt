@@ -180,4 +180,13 @@ class BankAlertParserTest {
         // A network alone names no card.
         assertEquals(null, BankAlertParser.parse("Costa Coffee", "£3.10 with Mastercard ••1234", assumeSpending = true)!!.card)
     }
+
+    @Test
+    fun `a security message is known for one, so it is never kept`() {
+        assertEquals(true, BankAlertParser.isSecurityMessage("Barclays", "Your code is 482913. Never share it."))
+        assertEquals(true, BankAlertParser.isSecurityMessage("Approve this payment", "£45.00 at Amazon — tap to approve"))
+        assertEquals(true, BankAlertParser.isSecurityMessage("Monzo", "Someone logged in to your account"))
+        assertEquals(false, BankAlertParser.isSecurityMessage("Monzo", "You spent £4.20 at Pret"))
+        assertNull(BankAlertParser.parse("Barclays", "Use one-time passcode 482913 to pay £45.00"))
+    }
 }

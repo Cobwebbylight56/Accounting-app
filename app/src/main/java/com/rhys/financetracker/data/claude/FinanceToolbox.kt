@@ -242,8 +242,10 @@ class FinanceToolbox @Inject constructor(
         val month = input.string("month")?.takeIf { it.isNotBlank() }?.let {
             runCatching { YearMonth.parse(it.take(7)) }.getOrElse { throw BadInput("month should be like 2026-10.") }
         } ?: YearMonth.from(today)
+        if (month > YearMonth.from(today)) throw BadInput("${month.format(MONTH)} hasn't happened yet: ask about this month or one before it.")
         val overview = budgetRepository.overview(month, today)
-        if (overview.lines.isEmpty()) return "No budget is set up yet. It can be made under More → Budget, from their spreadsheet or their spending."
+        if (overview.lines.isEmpty()) return "No budget is set up yet. It can be made on the Budget tab, from their spreadsheet or their spending."
+        if (!overview.score.hasPayments) return "There are no payments in the app for ${month.format(MONTH)}, so there's nothing to compare with the budget."
         val score = overview.score
         val lines = overview.lines.joinToString("\n") { view ->
             val r = view.result
@@ -285,8 +287,9 @@ class FinanceToolbox @Inject constructor(
             wanted.equals("joint", true) || wanted.equals("shared", true) -> people.filter { it.isShared }
             else -> people.filter { it.name.equals(wanted, true) || it.name.substringBefore(' ').equals(wanted, true) }
         }
-        if (match.isEmpty()) throw BadInput("Nobody called \"$wanted\". People: ${people.joinToString { it.name }}, or everyone.")
-        return match.joinToString(" and ") { it.name } to match.map { it.id }.toSet()
+        if (match.isEmpty()) throw BadInput("Nobody called \"$wanted\". People: ${people.joinToString { it.name.substringBefore(' ') }}, or everyone.")
+        // First names only, as the household line gives them.
+        return match.joinToString(" and ") { it.name.substringBefore(' ') } to match.map { it.id }.toSet()
     }
 
     private fun dates(input: Map<*, *>, today: LocalDate, defaultFrom: LocalDate): Pair<LocalDate, LocalDate> {

@@ -10,20 +10,33 @@ package com.rhys.financetracker.domain.claude
  */
 object ClaudeText {
 
-    /** [text] with account numbers and sort codes masked: "Transfer to •••••• ••6684". */
+    /**
+     * [text] with account, sort code and card numbers masked: "Transfer to
+     * •••••• ••6684". However the bank writes them — "070806-21646684",
+     * "TFR 070806 A/C 21646684", "SC070806", "REF12345678", a card number in
+     * groups of four — and whatever letters they're stuck to.
+     */
     fun maskNumbers(text: String): String = text
+        .replace(CARD_IN_GROUPS) { "••" + it.value.takeLast(4) }
+        .replace(LABELLED_SORT_CODE) { it.groupValues[1] + " ••-••-••" }
+        .replace(SORT_CODE_BEFORE_ACCOUNT, "••••••")
         .replace(SORT_CODE_SPLIT, "••-••-••")
-        .replace(SORT_CODE_BEFORE_ACCOUNT) { "••••••" + it.groupValues[1] }
         .replace(LONG_NUMBER) { "••" + it.value.takeLast(4) }
 
+    /** "4462 1234 5678 9012", "4462-1234-5678-9012". */
+    private val CARD_IN_GROUPS = Regex("""(?<!\d)\d{4}([ -])\d{4}\1\d{4}\1\d{4}(?!\d)""")
+
+    /** "Sort code 07-08-06", "S/C 070806", "SC070806". */
+    private val LABELLED_SORT_CODE = Regex("""(?i)\b(sort\s*code|s/c|sc)\s*:?\s*\d{2}[- ]?\d{2}[- ]?\d{2}(?!\d)""")
+
+    /** Six digits shortly before an eight-digit account number, whatever's between: "070806 A/C 21646684". */
+    private val SORT_CODE_BEFORE_ACCOUNT = Regex("""(?<!\d)\d{6}(?!\d)(?=\D{1,12}\d{8}(?!\d))""")
+
     /** "07-08-06", "07 08 06". */
-    private val SORT_CODE_SPLIT = Regex("""\b\d{2}[- ]\d{2}[- ]\d{2}\b""")
+    private val SORT_CODE_SPLIT = Regex("""(?<!\d)\d{2}[- ]\d{2}[- ]\d{2}(?!\d)""")
 
-    /** "070806" just before an account number. */
-    private val SORT_CODE_BEFORE_ACCOUNT = Regex("""\b\d{6}(\s+\d{8}\b)""")
-
-    /** An account or card number: seven digits or more. */
-    private val LONG_NUMBER = Regex("""\b\d{7,}\b""")
+    /** An account or card number: seven digits or more, even stuck to letters ("REF12345678"). */
+    private val LONG_NUMBER = Regex("""(?<!\d)\d{7,}(?!\d)""")
 
     /** A line of a reply: a bullet or not, and its parts, each bold or not. */
     data class Line(val bullet: Boolean, val parts: List<Part>)

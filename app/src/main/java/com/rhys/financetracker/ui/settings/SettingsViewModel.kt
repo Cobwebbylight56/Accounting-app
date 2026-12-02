@@ -49,6 +49,8 @@ class SettingsViewModel @Inject constructor(
     private val pinStore: PinStore,
     private val appLockManager: AppLockManager,
     private val widgetDao: DashboardWidgetDao,
+    private val receiptRepository: com.rhys.financetracker.data.receipts.ReceiptRepository,
+    private val claudeChat: com.rhys.financetracker.data.claude.ClaudeChat,
     accountDao: com.rhys.financetracker.data.local.dao.AccountDao,
 ) : ViewModel() {
 
@@ -226,7 +228,11 @@ class SettingsViewModel @Inject constructor(
     }
 
     fun clearAllData() = busy {
-        seedRepository.clearAllData().errorMessageOrNull() ?: "All data cleared"
+        seedRepository.clearAllData().errorMessageOrNull() ?: run {
+            runCatching { receiptRepository.deleteAllFiles() }
+            claudeChat.newChat()
+            "All data cleared"
+        }
     }
 
     /** Re-archives every finished month from the current transactions. */

@@ -22,6 +22,19 @@ object ReleaseNotes {
     /** Every release, newest first. */
     val ALL: List<Release> = listOf(
         Release(
+            "2.11.0", LocalDate.of(2026, 12, 2), "A careful look over the budget and your privacy",
+            listOf(
+                "Tap a figure on the budget sheet to see the payments behind it — someone's own, or everyone's for the line — with a button to change their part or the line.",
+                "The sheet's sums are exact: everyone's parts add up to the line to the penny, a joint part scales with the rest, and a line not yet split is shared evenly.",
+                "Changing a line's usual amount counts from this month on. Months already scored keep the budget they had, so raising the food budget now doesn't rewrite how June did.",
+                "The page updates as soon as payments come in, and a month with nothing imported yet says so instead of scoring it. A line with nothing chosen to count isn't scored until it has.",
+                "Clearer score wording — \"Kept to 5 of 6 lines\" and how much over in total — and \"went over\" now means over by more than the aims allow. Each figure has a mark (✓ ≈ △ ▲ ▼) so colour isn't the only way to tell, and works with TalkBack and larger text.",
+                "Deleting a line, and leaving the spreadsheet check without saving, now ask first. A typo in an amount is pointed out rather than ignored, and £0 just for this month leaves a line out of that month's score.",
+                "Privacy: account numbers, sort codes and card numbers are masked before anything goes to Claude. Security codes from bank alerts are never kept in the alerts log, and notifications keep amounts off the lock screen.",
+                "Settings → Clear all data now clears everything: the budget, the cash pot, receipts, the alerts log, card endings, reports and the Claude chat.",
+            ),
+        ),
+        Release(
             "2.10.0", LocalDate.of(2026, 11, 19), "The budget as a sheet, and its own tab",
             listOf(
                 "Budget is now the fourth tab along the bottom, and Accounts has moved to More → Accounts.",

@@ -38,6 +38,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -64,19 +68,26 @@ fun CategoryPicker(
     var open by remember { mutableStateOf(false) }
     val selected = categories.firstOrNull { it.id == selectedId }
 
+    val shown = selected?.let { CategoryTree.labelOf(categories, it) } ?: placeholder
     Box(modifier = modifier.fillMaxWidth()) {
         OutlinedTextField(
-            value = selected?.let { CategoryTree.labelOf(categories, it) } ?: placeholder,
+            value = shown,
             onValueChange = {},
             readOnly = true,
             label = { Text(label) },
             leadingIcon = selected?.let { { ColorDot(colorFromHex(it.colorHex)) } },
             trailingIcon = { Icon(Icons.Default.ArrowDropDown, contentDescription = null) },
             singleLine = true,
-            modifier = Modifier.fillMaxWidth(),
+            // Not read as a box to type in: the button over it says what it is.
+            modifier = Modifier.fillMaxWidth().clearAndSetSemantics {},
         )
         // Over the field, so a tap anywhere on it opens the list rather than a keyboard.
-        Box(Modifier.matchParentSize().clickable { open = true })
+        Box(
+            Modifier
+                .matchParentSize()
+                .clickable(role = Role.DropdownList, onClickLabel = "choose") { open = true }
+                .semantics { contentDescription = "$label: $shown" },
+        )
     }
 
     if (open) {

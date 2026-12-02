@@ -92,4 +92,31 @@ class BudgetMathsTest {
         assertNull(BudgetMaths.suggestion(phone, listOf(3_000 to 9_000)))
         assertNull(BudgetMaths.suggestion(fuel.copy(followAverage = true), listOf(15_000 to 30_000, 15_000 to 30_000)))
     }
+
+    @Test
+    fun `a line with nothing chosen to count isn't scored`() {
+        val unlinked = BudgetPlan(7, "Gym", 3_000, linked = false)
+        assertEquals(LineStatus.NO_BUDGET, BudgetMaths.status(unlinked, 3_000, 0, inProgress = false))
+        val score = BudgetMaths.score(month, listOf(BudgetMaths.result(unlinked, month, 0, null, emptyList(), inProgress = false)), inProgress = false)
+        assertEquals(0, score.counted)
+        assertEquals(0L, score.budgetMinor)
+    }
+
+    @Test
+    fun `a month goes over only past the aims' fifth, and a month with nothing in scores nothing`() {
+        // Phone kept, fuel £30 over a £150 aim: within its fifth, so not over.
+        val results = listOf(
+            BudgetMaths.result(phone, month, 3_000, null, emptyList(), inProgress = false),
+            BudgetMaths.result(fuel, month, 18_000, null, emptyList(), inProgress = false),
+        )
+        val score = BudgetMaths.score(month, results, inProgress = false)
+        assertEquals(-3_000L, score.leftMinor)
+        assertEquals(3_000L, score.slackMinor)
+        assertEquals(false, score.wentOver)
+        val worse = BudgetMaths.score(month, results.map { it.copy(actualMinor = it.actualMinor + 1) }, inProgress = false)
+        assertEquals(true, worse.wentOver)
+        val empty = BudgetMaths.score(month, results, inProgress = false, hasPayments = false)
+        assertEquals(null, empty.percent)
+        assertEquals(false, empty.wentOver)
+    }
 }

@@ -35,6 +35,16 @@ import kotlinx.coroutines.launch
 data class BudgetSetup(
     val drafts: List<DraftLine>,
     val fromSheet: Boolean,
+    /** Columns of the sheet that aren't anyone in the app, so their figures aren't anyone's. */
+    val unknownColumns: List<String> = emptyList(),
+)
+
+/** The payments behind one figure on the sheet. */
+data class FigurePayments(
+    val view: com.rhys.financetracker.data.repository.BudgetLineView,
+    /** The column tapped: a person, or null for everyone. */
+    val column: com.rhys.financetracker.data.repository.BudgetColumn?,
+    val payments: List<com.rhys.financetracker.data.repository.LinePayment>?,
 )
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -45,7 +55,8 @@ class BudgetViewModel @Inject constructor(
     accountDao: AccountDao,
 ) : ViewModel() {
 
-    private val thisMonth = YearMonth.from(DateUtils.today())
+    /** Worked out each time, so a page left open into a new month knows it. */
+    private val thisMonth: YearMonth get() = YearMonth.from(DateUtils.today())
     private val _month = MutableStateFlow(thisMonth)
     val month: StateFlow<YearMonth> = _month.asStateFlow()
 
@@ -60,6 +71,9 @@ class BudgetViewModel @Inject constructor(
 
     private val _message = MutableStateFlow<String?>(null)
     val message: StateFlow<String?> = _message.asStateFlow()
+
+    private val _figure = MutableStateFlow<FigurePayments?>(null)
+    val figure: StateFlow<FigurePayments?> = _figure.asStateFlow()
 
     /** What a line can count: spending categories, and Savings. */
     val categories: StateFlow<List<CategoryEntity>> = categoryDao.observeAll()
@@ -77,8 +91,10 @@ class BudgetViewModel @Inject constructor(
 
     init {
         // Worked out again whenever the month, a line, a month's change, a
-        // person's part or how joint money is shown does.
-        combine(_month, budget.lines, budget.changes, budget.shares, budget.splitJoint) { month, _, _, _, _ -> month }
+        // person's part or how joint money is shown does — or a payment,
+        // person, category or account the figures come from.
+        val budgetChanges = combine(budget.lines, budget.changes, budget.shares, budget.splitJoint) { _, _, _, _ -> Unit }
+        combine(_month, budgetChanges, budget.spendingChanges) { month, _, _ -> month }
             .mapLatest { month -> runCatching { budget.overview(month) }.getOrNull() }
             .onEach { _overview.value = it }
             .launchIn(viewModelScope)
@@ -103,7 +119,7 @@ class BudgetViewModel @Inject constructor(
         viewModelScope.launch {
             _busy.value = true
             when (val read = budget.readSpreadsheet(uri)) {
-                is AppResult.Success -> _setup.value = BudgetSetup(read.data, fromSheet = true)
+                is AppResult.Success -> _setup.value = BudgetSetup(read.data.lines, fromSheet = true, unknownColumns = read.data.unknownColumns)
                 is AppResult.Failure -> _message.value = read.message
             }
             _busy.value = false
@@ -150,6 +166,19 @@ class BudgetViewModel @Inject constructor(
                 clearThisMonth -> budget.changeForMonth(id, _month.value, null)
             }
         }
+    }
+
+    /** Shows the payments behind [view]'s figure for [column] (null: the line's total). */
+    fun showPayments(view: com.rhys.financetracker.data.repository.BudgetLineView, column: com.rhys.financetracker.data.repository.BudgetColumn?) {
+        _figure.value = FigurePayments(view, column, null)
+        viewModelScope.launch {
+            val found = runCatching { budget.paymentsFor(view.line, _month.value, column?.personId) }.getOrDefault(emptyList())
+            if (_figure.value?.view?.line?.id == view.line.id) _figure.value = FigurePayments(view, column, found)
+        }
+    }
+
+    fun paymentsShown() {
+        _figure.value = null
     }
 
     /** [personId]'s usual part of [lineId]. */

@@ -118,7 +118,9 @@ class ProgressRepository @Inject constructor(
             it.categoryKind != CategoryKind.SAVING && it.categoryKind != CategoryKind.TRANSFER && !it.transaction.isOneOff
         }.take(BIGGEST_SHARED).map { row ->
             val description = row.transaction.description
-            com.rhys.financetracker.data.importer.PayeeNames.of(description).ifBlank { description.trim() } to
+            // Masked when there's no name to show: "TFR 070806 21646684" is all numbers.
+            com.rhys.financetracker.data.importer.PayeeNames.of(description)
+                .ifBlank { com.rhys.financetracker.domain.claude.ClaudeText.maskNumbers(description.trim()) } to
                 row.transaction.amountMinor
         }
         val accounts = accountRepository.getAll().filter { !it.isArchived }

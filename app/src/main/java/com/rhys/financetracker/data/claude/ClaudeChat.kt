@@ -20,6 +20,7 @@ import com.anthropic.models.messages.Tool
 import com.anthropic.models.messages.ToolResultBlockParam
 import com.rhys.financetracker.core.time.DateUtils
 import com.rhys.financetracker.domain.claude.ClaudeModel
+import com.rhys.financetracker.domain.claude.ClaudeText
 import com.rhys.financetracker.domain.claude.TokenUsage
 import java.time.Duration
 import java.time.format.DateTimeFormatter
@@ -130,7 +131,9 @@ class ClaudeChat internal constructor(
 
         // Everything this reply adds, kept apart until it succeeds, so a
         // failed reply leaves the conversation exactly as it was.
-        val added = mutableListOf<MessageParam>(MessageParam.ofUser(question))
+        // Masked on the way out, whatever's typed: a number pasted into a
+        // question is no more Claude's to see than one in a payment.
+        val added = mutableListOf<MessageParam>(MessageParam.ofUser(ClaudeText.maskNumbers(question)))
         var usage = TokenUsage()
         var steps = 0
         while (true) {
@@ -159,7 +162,10 @@ class ClaudeChat internal constructor(
                     ContentBlockParam.ofToolResult(
                         ToolResultBlockParam.builder()
                             .toolUseId(call.id())
-                            .content(output.text)
+                            // Every look-up's answer, masked as it leaves the
+                            // phone: account names, budget lines and payees
+                            // can all carry numbers from a statement.
+                            .content(ClaudeText.maskNumbers(output.text))
                             .isError(output.isError)
                             .build(),
                     )

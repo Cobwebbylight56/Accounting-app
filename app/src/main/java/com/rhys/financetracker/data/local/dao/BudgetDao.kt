@@ -24,6 +24,19 @@ interface BudgetDao {
     @Query("SELECT * FROM budget_lines WHERE id = :id")
     suspend fun getLine(id: Long): BudgetLineEntity?
 
+    /**
+     * Ticks whenever anything a budget's figures come from changes — a
+     * payment, a split, a person, a category or an account — so the page
+     * works itself out again.
+     */
+    @Query(
+        """
+        SELECT (SELECT COUNT(*) FROM transactions) + (SELECT COUNT(*) FROM transaction_splits)
+            + (SELECT COUNT(*) FROM people) + (SELECT COUNT(*) FROM categories) + (SELECT COUNT(*) FROM accounts)
+        """,
+    )
+    fun observeSpendingChanges(): Flow<Long>
+
     @Insert
     suspend fun insertLine(line: BudgetLineEntity): Long
 

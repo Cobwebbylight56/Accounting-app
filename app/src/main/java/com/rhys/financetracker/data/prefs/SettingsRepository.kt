@@ -235,6 +235,24 @@ class SettingsRepository @Inject constructor(
         }
     }
 
+    /**
+     * Forgets everything kept about the household rather than the app: the
+     * alerts log, card endings, statement accounts, reports and choices made
+     * about payees. Part of "clear all data"; how the app looks and locks stays.
+     */
+    suspend fun forgetHousehold() {
+        context.dataStore.edit { prefs ->
+            listOf(
+                Keys.SHARED_PEOPLE, Keys.PAYEES_KEPT, Keys.PAYEES_HIDDEN, Keys.CATEGORY_PAYEES_CHOSEN,
+                Keys.LAST_RESORT_SUMMARY, Keys.LAST_RESORT_UNDO, Keys.LIVE_ALERT_ACCOUNTS,
+                Keys.LIVE_ALERT_SEEN, Keys.LIVE_ALERT_LAST, Keys.LIVE_ALERT_LOG, Keys.SUBSCRIPTION_PLANS,
+                Keys.PROGRESS_REPORTS, Keys.PROGRESS_UNSEEN, Keys.PROGRESS_CHECKED, Keys.LIVE_CARD_ACCOUNTS,
+                Keys.STATEMENT_GAPS_OK, Keys.PRICE_RISES_SEEN, Keys.BUDGET_SUGGESTIONS_SEEN,
+                Keys.STATEMENT_ACCOUNTS, Keys.DEFAULT_ACCOUNT_ID,
+            ).forEach { prefs.remove(it) }
+        }
+    }
+
     suspend fun setAutoBackupKeep(count: Int) = put(Keys.AUTO_BACKUP_KEEP, count.coerceIn(1, 100))
     suspend fun setLastBackupAt(timestamp: Long) = put(Keys.LAST_BACKUP_AT, timestamp)
     suspend fun setExternalDataEnabled(enabled: Boolean) = put(Keys.EXTERNAL_DATA_ENABLED, enabled)

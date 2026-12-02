@@ -37,10 +37,17 @@ which used to be that tab, are under **More → Accounts**.)
 **The sheet.** It's laid out like your spreadsheet: a row for each line, a
 column for each of you, and one for the total. Each figure is what was spent,
 with the budget under it ("£58 of £60"), green when it's fine, amber for an
-aim gone a little over or money still to put aside, red when a limit is
-broken. The **Spent** row adds the spending up, and the **Score** row says how
-well each of you kept to it. Tap a line's name to change it, or someone's
-figure to change their part — the total follows.
+aim gone well over or money still to put aside, red when a limit is broken.
+Each has a mark too, so the colour isn't the only way to tell: ✓ reached,
+≈ a little over an aim (still counts), △ over an aim, ▲ over a limit, ▼ short
+of what to put aside. A line changed for the month says **Set for** that
+month. The **Spent** row adds the spending up, and the **Score** row says how
+well each of you kept to it.
+
+Tap a line's name to change it. Tap a figure to see the payments behind it —
+someone's own, or everyone's for the line — with **Change Sam's part** (their
+usual part, every month; the total follows) or **Change** the line. The page
+updates as payments come in.
 
 **Whose is whose.** Set up from your spreadsheet, each person's column goes to
 them by name — Rhys's figures to Rhys — and each of you is measured against
@@ -71,14 +78,24 @@ from what we spend** does the same from your last few months instead.
 * **Putting aside** — a saver or a loan. Met when the money goes in.
 
 **The score.** Each month shows a percentage — every line kept to scores in
-full, an aim gone over scores half — with Excellent, Good, Getting there or
-Needs work, what was spent against the budget, and how many months in a row
-you've stayed within it. The months before are along the top; tap one to
-look back. The month you're in says **so far**.
+full, an aim up to a fifth over still counts, further over scores half — with
+Excellent, Good, Getting there or Needs work, how many lines were kept to,
+and what was spent against the budget in total. Over in total but within what
+the aims allow says so; a month only counts as **went over** when it's over by
+more than that. You also see how many months in a row you've stayed within
+it. Tap a month on the graph to look back. The month you're in says **so
+far**, and a month with no payments imported yet says **Nothing in for this
+month** rather than scoring it. A line with nothing chosen to count isn't
+scored until it has.
 
-**Changing things.** Tap a line to change its amount, its kind or what counts
-towards it, or to change it **just for this month** — a long trip, Christmas
-— after which the usual amount comes back. When a line keeps not fitting — a
+**Changing things.** Tap a line to change its usual amount, its kind or what
+counts towards it. A new usual amount counts from this month on: months
+already scored keep the budget they had, so their scores don't change. Or
+change it **just for** the month you're looking at — a long trip, Christmas —
+after which the usual amount comes back; £0 leaves it out of that month's
+score. Deleting a line asks first. When checking lines from the spreadsheet,
+any line that doesn't count anything yet is marked, and leaving without
+saving asks first. When a line keeps not fitting — a
 bill that's gone up, an aim you always beat — the page suggests a better
 amount: **Raise it**, **Lower it**, or **Leave it**.
 
@@ -110,7 +127,9 @@ half the cost) or **Haiku 5.5** (a fraction of the cost), and remove the key.
 **What Claude sees.** Account names and balances, payees, amounts, dates and
 categories — looked up only when you ask, and sent to Anthropic to answer.
 Never account, sort code or card numbers: they're masked before anything
-leaves the phone. Claude can only look; it can't move money or change a
+leaves the phone — in your questions as well as in what the app looks up.
+Copying an answer marks it as private, so the phone's clipboard preview
+doesn't show it. Claude can only look; it can't move money or change a
 thing. Anthropic doesn't train its models on API conversations. Your key is
 kept encrypted on the phone, never backed up and never exported.
 
@@ -121,6 +140,14 @@ payments — with the Claude app, or copy it. You see it in full first.
 Claude's own personal finance feature, which links straight to your bank, is
 only in the US for now; Ask Claude works anywhere, using the payments already
 in the app.
+
+## Your data and privacy
+
+**Settings → Clear all data** removes everything the app holds about you —
+payments, accounts, people, the budget, the cash pot, receipts, the alerts
+log, card endings, reports and the Ask Claude conversation — keeping only how
+the app looks and locks. Notifications never show amounts on the lock screen;
+security codes in bank alerts are never kept.
 
 ## After an update
 

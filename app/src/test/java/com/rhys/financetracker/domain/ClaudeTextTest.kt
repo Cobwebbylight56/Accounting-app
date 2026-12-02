@@ -20,6 +20,19 @@ class ClaudeTextTest {
     }
 
     @Test
+    fun `numbers are masked however the bank writes them`() {
+        assertEquals("••••••-••6684", ClaudeText.maskNumbers("070806-21646684"))
+        assertEquals("TFR •••••• A/C ••6684", ClaudeText.maskNumbers("TFR 070806 A/C 21646684"))
+        assertEquals("REF••5678", ClaudeText.maskNumbers("REF12345678"))
+        assertEquals("SC ••-••-•• AC••6684", ClaudeText.maskNumbers("SC070806 AC21646684"))
+        assertEquals("Card ••9012", ClaudeText.maskNumbers("Card 4462 1234 5678 9012"))
+        assertEquals("Sort code ••-••-••", ClaudeText.maskNumbers("Sort code: 07-08-06"))
+        // Money, dates and shop numbers are left alone.
+        assertEquals("£1,234.56 on 2026-10-04 at TESCO 2231", ClaudeText.maskNumbers("£1,234.56 on 2026-10-04 at TESCO 2231"))
+        assertEquals("DISCOUNT 123456", ClaudeText.maskNumbers("DISCOUNT 123456"))
+    }
+
+    @Test
     fun `bullets, bold and headings are read into lines`() {
         val lines = ClaudeText.lines("## Last month\nYou spent **£2,980** in total.\n- Groceries: **£512**\n* Fuel: £180\n\nThat's all.")
         assertEquals(6, lines.size)

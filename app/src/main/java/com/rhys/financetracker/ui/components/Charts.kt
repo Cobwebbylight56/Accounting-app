@@ -32,9 +32,11 @@ import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.unit.toSize
 import com.rhys.financetracker.core.money.Money
 import com.rhys.financetracker.ui.theme.FinanceTheme
@@ -358,7 +360,20 @@ fun GroupedBarChart(
         }
     } + if (onGroupClick != null) ". Tap a column to open that month." else ""
 
-    Column(modifier = modifier.semantics { contentDescription = description }) {
+    Column(
+        modifier = modifier.semantics {
+            contentDescription = description
+            // Each column can be opened without having to tap a drawing.
+            if (onGroupClick != null) {
+                customActions = groups.mapIndexed { index, group ->
+                    androidx.compose.ui.semantics.CustomAccessibilityAction("Open ${group.label}") {
+                        onGroupClick(index)
+                        true
+                    }
+                }
+            }
+        },
+    ) {
         Canvas(
             modifier = Modifier
                 .fillMaxWidth()
@@ -381,7 +396,8 @@ fun GroupedBarChart(
                     },
                 ),
         ) {
-            val bottom = size.height - 22.dp.toPx()
+            // Room under the bars for the labels, at whatever text size is set.
+            val bottom = size.height - maxOf(22.dp.toPx(), 11.sp.toPx() + 11.dp.toPx())
             val groupWidth = size.width / groups.size
             val barCount = groups.first().bars.size.coerceAtLeast(1)
             // Bars are slim and leave air between them; never wider than 22dp.
@@ -476,7 +492,8 @@ fun GroupedBarChart(
                 drawContext.canvas.nativeCanvas.apply {
                     val paint = Paint().apply {
                         color = if (isSelected) highlightColor.toArgb() else labelColor.toArgb()
-                        textSize = 11.dp.toPx()
+                        // In sp, so it grows with the phone's text size.
+                        textSize = 11.sp.toPx()
                         textAlign = Paint.Align.CENTER
                         isAntiAlias = true
                         isFakeBoldText = isSelected

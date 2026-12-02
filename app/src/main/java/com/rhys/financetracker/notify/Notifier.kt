@@ -175,6 +175,16 @@ class Notifier @Inject constructor(
             .setStyle(NotificationCompat.BigTextStyle().bigText(text))
             .setContentIntent(pendingIntent)
             .setAutoCancel(true)
+            // Amounts and names stay off the lock screen; it shows only that
+            // there's something from the app.
+            .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+            .setPublicVersion(
+                NotificationCompat.Builder(context, channel)
+                    .setSmallIcon(R.drawable.ic_notification)
+                    .setContentTitle("Finance Tracker")
+                    .setContentText("Open the app to see it")
+                    .build(),
+            )
             .build()
 
         runCatching { manager.notify(id, notification) }

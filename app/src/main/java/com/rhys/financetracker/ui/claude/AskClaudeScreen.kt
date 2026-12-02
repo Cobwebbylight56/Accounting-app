@@ -500,7 +500,11 @@ private fun shareWithClaude(context: Context, text: String) {
 
 private fun copy(context: Context, text: String) {
     val clipboard = context.getSystemService(ClipboardManager::class.java) ?: return
-    clipboard.setPrimaryClip(ClipData.newPlainText("Money summary", text))
+    // Marked sensitive, so the phone doesn't show it in its clipboard preview.
+    val clip = ClipData.newPlainText("Money summary", text).apply {
+        description.extras = android.os.PersistableBundle().apply { putBoolean("android.content.extra.IS_SENSITIVE", true) }
+    }
+    clipboard.setPrimaryClip(clip)
 }
 
 /** The Claude app on Android. */

@@ -81,11 +81,35 @@ data class DraftLine(
     val isAim: Boolean = false,
     val isPutAside: Boolean = false,
     val include: Boolean = true,
-    /** Each person's part, from the sheet's columns: person id to pence. */
+    /** Each person's part, from the sheet's columns, as read: person id to pence. */
     val shares: Map<Long, Long> = emptyMap(),
-    /** "Rhys £60.75 · Hannah £80.59", to show who it's for. */
-    val sharesText: String? = null,
-)
+    /** The people's first names, by id, to say who it's for. */
+    val names: Map<Long, String> = emptyMap(),
+    /** The amount as read; the shares are for this. */
+    val originalMinor: Long = amountMinor,
+) {
+    /** Everyone's part of the amount as it is now: a total changed while checking changes each part alike. */
+    val shownShares: Map<Long, Long>
+        get() {
+            val kept = shares.filterValues { it > 0 }
+            return if (kept.isNotEmpty() && amountMinor != originalMinor) BudgetShares.scaled(kept, originalMinor, amountMinor) else kept
+        }
+
+    /** "Sam £60.75 · Alex £80.59", to show who it's for; null when it's no one's in particular. */
+    val sharesText: String?
+        get() = shownShares.entries.filter { it.key in names }
+            .joinToString(" · ") { (id, amount) -> "${names.getValue(id)} ${com.rhys.financetracker.core.money.Money.format(amount)}" }
+            .ifBlank { null }
+
+    /** Something counts towards it: a category, or an account it's paid into. */
+    val matched: Boolean get() = categoryId != null || accountId != null
+}
+
+/** The spreadsheet's outgoings, and any of its columns that aren't anyone in the app. */
+data class SheetBudget(val lines: List<DraftLine>, val unknownColumns: List<String> = emptyList())
+
+/** A payment behind a figure on the sheet. */
+data class LinePayment(val date: LocalDate, val description: String, val amountMinor: Long)
 
 /**
  * The household budget: its lines, what each month spent against them, how
@@ -116,10 +140,12 @@ class BudgetRepository @Inject constructor(
     suspend fun overview(month: YearMonth, today: LocalDate = DateUtils.today(), historyMonths: Int = HISTORY_MONTHS): BudgetOverview {
         val thisMonth = YearMonth.from(today)
         val lines = budgetDao.getLines()
-        val plans = lines.map(::planOf)
         val changes = budgetDao.getChanges().associate { (it.lineId to it.month) to it.amountMinor }
         val categories = categoryDao.getAll()
         val accounts = accountDao.getAll().associateBy { it.id }
+        val accountNames = accounts.mapValues { it.value.name }
+        // A line with nothing chosen to count can't be kept or broken, so it isn't scored.
+        val plans = lines.map { line -> planOf(line, linked = countsLabel(line, categories, accountNames) != null) }
 
         // Actual figures from far enough back to know each scored month's
         // average-following budget, and the latest finished months for suggestions.
@@ -143,7 +169,8 @@ class BudgetRepository @Inject constructor(
         }
 
         val shown = resultsFor(month)
-        val score = BudgetMaths.score(month, shown, inProgress = month == thisMonth)
+        val shownHasPayments = actual[month]?.hasPayments == true
+        val score = BudgetMaths.score(month, shown, inProgress = month == thisMonth, hasPayments = shownHasPayments)
         val history = (0 until historyMonths)
             .map { month.minusMonths(it.toLong()) }
             .filter { m -> m == month || actual[m]?.hasPayments == true }
@@ -181,10 +208,10 @@ class BudgetRepository @Inject constructor(
             val usual = finished.mapNotNull { actual[it]?.byLine?.get(line.id) }.filter { it > 0 }
             val shares = sharesByLine[line.id].orEmpty()
             val cells = if (columns.isEmpty()) emptyList() else {
-                val budgets = BudgetShares.forMonth(shares, line.amountMinor, result.budgetMinor, ids)
-                val jointBudget = if (shares.isEmpty()) 0L else Math.round(
-                    BudgetShares.unassigned(shares, line.amountMinor, ids).toDouble() * result.budgetMinor / line.amountMinor.coerceAtLeast(1L),
-                )
+                // Everyone's part and the joint part of this month's budget, adding up to it exactly.
+                val split = BudgetShares.splitFor(shares, line.amountMinor, result.budgetMinor, ids)
+                val budgets = split.byPerson
+                val jointBudget = split.joint
                 val own = ids.associateWith { id -> byPerson[id]?.get(line.id) ?: 0L }
                 val joint = (result.actualMinor - own.values.sum()).coerceAtLeast(0L)
                 val jointSpent = BudgetShares.evenly(joint, ids)
@@ -202,7 +229,7 @@ class BudgetRepository @Inject constructor(
             BudgetLineView(
                 line = line,
                 result = result,
-                countsLabel = countsLabel(line, categories, accounts.mapValues { it.value.name }),
+                countsLabel = countsLabel(line, categories, accountNames),
                 usualMinor = if (usual.isEmpty()) null else usual.sum() / usual.size,
                 cells = cells,
                 shares = shares,
@@ -216,6 +243,7 @@ class BudgetRepository @Inject constructor(
                     view.result.copy(budgetMinor = cell.budgetMinor, actualMinor = cell.actualMinor, status = cell.status)
                 },
                 inProgress = month == thisMonth,
+                hasPayments = shownHasPayments,
             )
         }
         return BudgetOverview(
@@ -230,6 +258,33 @@ class BudgetRepository @Inject constructor(
             columnScores = columnScores,
             splitJoint = splitJoint,
         )
+    }
+
+    /**
+     * The payments that make up [line]'s figure for [month]: everyone's, or
+     * [personId]'s own. Newest first.
+     */
+    suspend fun paymentsFor(line: BudgetLineEntity, month: YearMonth, personId: Long?, today: LocalDate = DateUtils.today()): List<LinePayment> {
+        val start = month.atDay(1)
+        if (start.isAfter(today)) return emptyList()
+        val end = minOf(month.atEndOfMonth(), today)
+        val people = personId?.let { setOf(it) }.orEmpty()
+        val found = when {
+            line.accountId != null -> transactionRepository.searchOnce(
+                com.rhys.financetracker.data.local.dao.TransactionFilter(dateFrom = start, dateTo = end, personIds = people),
+            ).filter { it.transaction.transferAccountId == line.accountId || (it.transaction.accountId == line.accountId && it.transaction.type == TransactionType.INCOME) }
+            line.categoryId != null -> transactionRepository.searchOnce(
+                com.rhys.financetracker.data.local.dao.TransactionFilter(
+                    dateFrom = start,
+                    dateTo = end,
+                    categoryIds = withinCategory(line.categoryId, categoryDao.getAll()),
+                    personIds = people,
+                ),
+            )
+            else -> emptyList()
+        }
+        return found.map { LinePayment(it.transaction.date, it.transaction.description, it.transaction.amountMinor) }
+            .sortedByDescending { it.date }
     }
 
     /** What [personId]'s own accounts put towards each line in [month]. */
@@ -317,7 +372,7 @@ class BudgetRepository @Inject constructor(
      * The household spreadsheet's outgoings as budget lines, each matched to
      * where its money goes — to be checked before anything is saved.
      */
-    suspend fun readSpreadsheet(uri: Uri): AppResult<List<DraftLine>> {
+    suspend fun readSpreadsheet(uri: Uri): AppResult<SheetBudget> {
         val workbook = when (val read = importer.readWorkbook(uri)) {
             is AppResult.Success -> read.data
             is AppResult.Failure -> return AppResult.Failure(read.message)
@@ -332,24 +387,27 @@ class BudgetRepository @Inject constructor(
         val people = personDao.getAll().filter { !it.isArchived && !it.isShared }
         fun personFor(heading: String) = people.firstOrNull { it.name.equals(heading, true) }
             ?: people.firstOrNull { it.name.substringBefore(' ').equals(heading.substringBefore(' '), true) }
+        val names = people.associate { it.id to it.name.substringBefore(' ') }
+        val unknown = rows.flatMap { it.byPerson.keys }.distinct().filter { personFor(it) == null }
         return AppResult.Success(
-            rows.map { row ->
-                val match = BudgetFromSheet.match(row.name, categories, accounts)
-                val shares = row.byPerson.mapNotNull { (heading, amount) -> personFor(heading)?.let { it.id to amount } }
-                    .groupBy({ it.first }, { it.second }).mapValues { it.value.sum() }
-                DraftLine(
-                    name = row.name,
-                    amountMinor = row.amountMinor,
-                    categoryId = match.categoryId,
-                    accountId = match.accountId,
-                    isAim = match.aim,
-                    isPutAside = match.goal == LineGoal.PUT_ASIDE_AT_LEAST,
-                    shares = shares,
-                    sharesText = people.filter { it.id in shares }
-                        .joinToString(" · ") { "${it.name.substringBefore(' ')} ${com.rhys.financetracker.core.money.Money.format(shares.getValue(it.id))}" }
-                        .ifBlank { null },
-                )
-            },
+            SheetBudget(
+                lines = rows.map { row ->
+                    val match = BudgetFromSheet.match(row.name, categories, accounts)
+                    val shares = row.byPerson.mapNotNull { (heading, amount) -> personFor(heading)?.let { it.id to amount } }
+                        .groupBy({ it.first }, { it.second }).mapValues { it.value.sum() }
+                    DraftLine(
+                        name = row.name,
+                        amountMinor = row.amountMinor,
+                        categoryId = match.categoryId,
+                        accountId = match.accountId,
+                        isAim = match.aim,
+                        isPutAside = match.goal == LineGoal.PUT_ASIDE_AT_LEAST,
+                        shares = shares,
+                        names = names.filterKeys { it in shares },
+                    )
+                },
+                unknownColumns = unknown,
+            ),
         )
     }
 
@@ -418,15 +476,7 @@ class BudgetRepository @Inject constructor(
                 )
             },
             // A total changed while checking: everyone's part changes alike.
-            kept.map { draft ->
-                val shares = draft.shares.filterValues { amount -> amount > 0 }
-                val sum = shares.values.sum()
-                if (sum > 0 && sum != draft.amountMinor && shares.size == draft.shares.size) {
-                    BudgetShares.scaled(shares, sum, draft.amountMinor)
-                } else {
-                    shares
-                }
-            },
+            kept.map { it.shownShares },
         )
     }
 
@@ -438,6 +488,7 @@ class BudgetRepository @Inject constructor(
         }
         // A new total for a split line: everyone's part goes up or down alike.
         val before = budgetDao.getLine(line.id)
+        if (before != null) keepPastBudgets(before, line)
         val shares = budgetDao.getShares().filter { it.lineId == line.id }.associate { it.personId to it.amountMinor }
         if (before != null && shares.isNotEmpty() && before.amountMinor != line.amountMinor) {
             budgetDao.updateLine(line)
@@ -454,8 +505,40 @@ class BudgetRepository @Inject constructor(
         val people = personDao.getAll().filter { !it.isArchived && !it.isShared }.map { it.id }
         val shares = budgetDao.getShares().filter { it.lineId == lineId }.associate { it.personId to it.amountMinor }
         val (updated, total) = BudgetShares.withPerson(shares, line.amountMinor, people, personId, amountMinor)
+        keepPastBudgets(line, line.copy(amountMinor = total))
         budgetDao.setShares(lineId, updated, total)
     }
+
+    /**
+     * A line's usual amount is changing from [before] to [after]: the
+     * finished months already scored keep the budget they were scored
+     * against, so changing it now doesn't rewrite how they did. Only months
+     * with payments in, and not already changed for the month.
+     */
+    private suspend fun keepPastBudgets(before: BudgetLineEntity, after: BudgetLineEntity, today: LocalDate = DateUtils.today()) {
+        val same = before.amountMinor == after.amountMinor && before.isAim == after.isAim && before.followAverage == after.followAverage
+        if (same) return
+        val thisMonth = YearMonth.from(today)
+        val changed = budgetDao.getChanges().filter { it.lineId == before.id }.map { it.month }.toSet()
+        val categories = categoryDao.getAll()
+        // Far enough back for an aim that follows its average to know each month's.
+        val actual = (1..HISTORY_MONTHS + BudgetMaths.AVERAGE_MONTHS).map { thisMonth.minusMonths(it.toLong()) }
+            .associateWith { m -> actuals(listOf(before), categories, m, today) }
+        val plan = planOf(before)
+        val kept = (1..HISTORY_MONTHS).map { thisMonth.minusMonths(it.toLong()) }
+            .filter { m -> m.toString() !in changed && actual[m]?.hasPayments == true }
+            .mapNotNull { m ->
+                val prior = (BudgetMaths.AVERAGE_MONTHS downTo 1).mapNotNull { back ->
+                    actual[m.minusMonths(back.toLong())]?.takeIf { it.hasPayments }?.byLine?.get(before.id)
+                }
+                val (budget, _) = BudgetMaths.budgetFor(plan, null, prior)
+                if (budget > 0) BudgetChangeEntity(before.id, m.toString(), budget) else null
+            }
+        if (kept.isNotEmpty()) budgetDao.insertChanges(kept)
+    }
+
+    /** Ticks whenever a payment, person, category or account changes. */
+    val spendingChanges: Flow<Long> = budgetDao.observeSpendingChanges()
 
     /** Joint spending shared between the people on the sheet, or a column of its own. */
     suspend fun setSplitJoint(on: Boolean) = settingsRepository.setBudgetSplitJoint(on)
@@ -474,18 +557,20 @@ class BudgetRepository @Inject constructor(
     /** Takes [suggestion]: the line's usual amount becomes the suggested one. */
     suspend fun accept(suggestion: Suggestion) {
         val line = budgetDao.getLine(suggestion.lineId) ?: return
-        budgetDao.updateLine(line.copy(amountMinor = suggestion.toMinor))
+        // As an edit would: everyone's part follows, and past months keep theirs.
+        saveLine(line.copy(amountMinor = suggestion.toMinor))
     }
 
     suspend fun dismiss(suggestion: Suggestion) = settingsRepository.markBudgetSuggestionSeen("${suggestion.lineId}:${suggestion.toMinor}")
 
-    private fun planOf(line: BudgetLineEntity) = BudgetPlan(
+    private fun planOf(line: BudgetLineEntity, linked: Boolean = true) = BudgetPlan(
         lineId = line.id,
         name = line.name,
         setMinor = line.amountMinor,
         aim = line.isAim,
         followAverage = line.followAverage,
         goal = if (line.isPutAside) LineGoal.PUT_ASIDE_AT_LEAST else LineGoal.SPEND_AT_MOST,
+        linked = linked,
     )
 
     private companion object {

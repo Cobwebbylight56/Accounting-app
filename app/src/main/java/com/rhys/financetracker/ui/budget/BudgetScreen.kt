@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -22,6 +23,8 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -32,6 +35,7 @@ import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.outlined.Savings
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
@@ -63,6 +67,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -72,9 +81,11 @@ import com.rhys.financetracker.core.money.Money
 import com.rhys.financetracker.data.local.entity.AccountEntity
 import com.rhys.financetracker.data.local.entity.BudgetLineEntity
 import com.rhys.financetracker.data.local.entity.CategoryEntity
+import com.rhys.financetracker.data.repository.BudgetColumn
 import com.rhys.financetracker.data.repository.BudgetLineView
 import com.rhys.financetracker.data.repository.BudgetOverview
 import com.rhys.financetracker.data.repository.DraftLine
+import com.rhys.financetracker.domain.budget.BudgetShares
 import com.rhys.financetracker.domain.budget.BudgetSource
 import com.rhys.financetracker.domain.budget.Grade
 import com.rhys.financetracker.domain.budget.LineStatus
@@ -83,6 +94,7 @@ import com.rhys.financetracker.domain.budget.Suggestion
 import com.rhys.financetracker.domain.model.CategoryKind
 import com.rhys.financetracker.ui.components.AmountField
 import com.rhys.financetracker.ui.components.CategoryPicker
+import com.rhys.financetracker.ui.theme.FinanceTheme
 import java.time.YearMonth
 import java.time.format.TextStyle
 import java.util.Locale
@@ -107,12 +119,15 @@ fun BudgetScreen(
     val categories by viewModel.categories.collectAsStateWithLifecycle()
     val accounts by viewModel.accounts.collectAsStateWithLifecycle()
     val splitJoint by viewModel.splitJoint.collectAsStateWithLifecycle()
+    val figure by viewModel.figure.collectAsStateWithLifecycle()
 
     var menuOpen by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf<BudgetLineView?>(null) }
     var adding by remember { mutableStateOf(false) }
-    /** A person's cell being changed: the line, and which column. */
-    var cell by remember { mutableStateOf<Pair<BudgetLineView, Int>?>(null) }
+    /** A person's usual part being changed: the line, and the person's column. */
+    var share by remember { mutableStateOf<Pair<BudgetLineView, BudgetColumn>?>(null) }
+    /** Leaving the setup without saving, waiting to be sure. */
+    var leaving by remember { mutableStateOf(false) }
 
     val pickSheet = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
         uri?.let(viewModel::setUpFromSheet)
@@ -120,7 +135,8 @@ fun BudgetScreen(
     val openSheet = { pickSheet.launch(SPREADSHEET_TYPES) }
 
     val current = setup
-    if (current != null) BackHandler(onBack = viewModel::cancelSetup)
+    // Checking a whole spreadsheet's lines is work: never lost to one back press.
+    if (current != null) BackHandler { leaving = true }
 
     Scaffold(
         topBar = {
@@ -128,7 +144,7 @@ fun BudgetScreen(
                 title = { Text(if (current == null) "Budget" else "Set up your budget") },
                 navigationIcon = {
                     if (current != null || onBack != null) {
-                        IconButton(onClick = { if (current != null) viewModel.cancelSetup() else onBack?.invoke() }) {
+                        IconButton(onClick = { if (current != null) leaving = true else onBack?.invoke() }) {
                             Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
                         }
                     }
@@ -171,7 +187,7 @@ fun BudgetScreen(
                     onNext = viewModel::nextMonth,
                     onMonth = viewModel::showMonth,
                     onLine = { editing = it },
-                    onCell = { view, index -> cell = view to index },
+                    onFigure = viewModel::showPayments,
                     onAdd = { adding = true },
                     onAccept = viewModel::accept,
                     onDismiss = viewModel::dismiss,
@@ -203,25 +219,52 @@ fun BudgetScreen(
         )
     }
 
-    cell?.let { (view, index) ->
-        val column = overview?.columns?.getOrNull(index)
-        val personId = column?.personId
-        if (column == null || personId == null) {
-            // The joint column: its part is what's left of the line's total.
-            cell = null
-            editing = view
-        } else {
-            ShareDialog(
-                person = column.name,
-                line = view.line.name,
-                current = view.shares[personId] ?: view.cells.getOrNull(index)?.budgetMinor ?: 0L,
-                onDismiss = { cell = null },
-                onSave = { amount ->
-                    viewModel.setPersonShare(view.line.id, personId, amount)
-                    cell = null
-                },
-            )
-        }
+    figure?.let { shown ->
+        PaymentsSheet(
+            shown = shown,
+            month = month,
+            splitJoint = overview?.splitJoint == true,
+            onDismiss = viewModel::paymentsShown,
+            onChangePart = { column ->
+                viewModel.paymentsShown()
+                share = shown.view to column
+            },
+            onChangeLine = {
+                viewModel.paymentsShown()
+                editing = shown.view
+            },
+        )
+    }
+
+    share?.let { (view, column) ->
+        val personId = column.personId ?: return@let
+        val people = overview?.columns?.mapNotNull { it.personId }.orEmpty()
+        ShareDialog(
+            person = column.name,
+            line = view.line.name,
+            // Their usual part, not this month's: a line not split yet is shared evenly.
+            current = view.shares[personId] ?: BudgetShares.evenly(view.line.amountMinor, people)[personId] ?: 0L,
+            onDismiss = { share = null },
+            onSave = { amount ->
+                viewModel.setPersonShare(view.line.id, personId, amount)
+                share = null
+            },
+        )
+    }
+
+    if (leaving) {
+        AlertDialog(
+            onDismissRequest = { leaving = false },
+            title = { Text("Leave without saving?") },
+            text = { Text("The lines you've checked here aren't saved yet. Your budget stays as it was.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    leaving = false
+                    viewModel.cancelSetup()
+                }) { Text("Leave") }
+            },
+            dismissButton = { TextButton(onClick = { leaving = false }) { Text("Keep checking") } },
+        )
     }
 
     message?.let { text ->
@@ -259,8 +302,8 @@ private fun EmptyBudget(onSheet: () -> Unit, onSpending: () -> Unit, onAdd: () -
         OutlinedButton(onClick = onSpending, modifier = Modifier.fillMaxWidth()) { Text("Start from what we spend instead") }
         TextButton(onClick = onAdd) { Text("Or add lines one by one") }
         Text(
-            "Bills are limits: keep under them. Fuel and the food shop are aims: going over isn't a big problem, " +
-                "so it only costs half marks.",
+            "Bills are limits: keep under them. Fuel and the food shop are aims: up to a fifth over still counts as kept, " +
+                "and further over only costs half marks.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -275,7 +318,7 @@ private fun BudgetPage(
     onNext: () -> Unit,
     onMonth: (YearMonth) -> Unit,
     onLine: (BudgetLineView) -> Unit,
-    onCell: (BudgetLineView, Int) -> Unit,
+    onFigure: (BudgetLineView, BudgetColumn?) -> Unit,
     onAdd: () -> Unit,
     onAccept: (Suggestion) -> Unit,
     onDismiss: (Suggestion) -> Unit,
@@ -288,7 +331,11 @@ private fun BudgetPage(
         item {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = onPrevious) { Icon(Icons.Filled.ChevronLeft, contentDescription = "Month before") }
-                Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+                // Said aloud when it changes, so moving month is heard.
+                Column(
+                    Modifier.weight(1f).semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite },
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
                     Text(monthName(overview.month), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                     if (overview.inProgress) {
                         Text("So far", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -305,7 +352,7 @@ private fun BudgetPage(
                     .map { (column, score) -> column.name to score },
             )
         }
-        item { BudgetSheet(overview, onLine = onLine, onCell = onCell) }
+        item { BudgetSheet(overview, onLine = onLine, onFigure = onFigure) }
         if (overview.history.size > 1) {
             item { BudgetGraph(overview.history, overview.month, onMonth) }
         }
@@ -314,8 +361,8 @@ private fun BudgetPage(
         }
         item {
             Text(
-                "Limits: keep under them. Aims, like fuel: going over isn't a big problem, so it only costs half marks. " +
-                    "Putting aside: reach it. Tap a line to change it, or someone's figure to change their part.",
+                "Limits: keep under them. Aims, like fuel: up to a fifth over still counts as kept, and further over only costs half marks. " +
+                    "Putting aside: reach it. Tap a line to change it, or a figure to see the payments in it.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -338,7 +385,11 @@ private fun ScoreCard(score: MonthScore, streak: Int, people: List<Pair<String, 
                 Spacer(Modifier.width(12.dp))
                 Column {
                     Text(
-                        (score.grade?.label ?: "Nothing to score yet") + if (score.inProgress) " so far" else "",
+                        when {
+                            !score.hasPayments -> "Nothing in for this month"
+                            score.grade == null -> "Nothing to score yet"
+                            else -> score.grade.label + if (score.inProgress) " so far" else ""
+                        },
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.SemiBold,
                     )
@@ -350,20 +401,29 @@ private fun ScoreCard(score: MonthScore, streak: Int, people: List<Pair<String, 
                     }
                 }
             }
-            if (score.budgetMinor > 0) {
+            if (!score.hasPayments) {
+                Text(
+                    "No payments are in the app for this month yet — import a statement and it's scored.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            } else if (score.budgetMinor > 0) {
+                // The lines kept and the money can tell different stories: say both.
                 val left = score.leftMinor
                 Text(
                     "${Money.format(score.spentMinor)} spent of ${Money.format(score.budgetMinor)} — " +
                         when {
                             left >= 0 && score.inProgress -> "${Money.format(left)} left"
-                            left >= 0 -> "${Money.format(left)} under budget"
-                            else -> "${Money.format(-left)} over"
+                            left >= 0 -> "${Money.format(left)} under budget in total"
+                            score.wentOver -> "${Money.format(-left)} over in total"
+                            else -> "${Money.format(-left)} over, but within what the aims allow"
                         },
                     style = MaterialTheme.typography.bodyMedium,
+                    color = if (score.wentOver) FinanceTheme.colors.negative else MaterialTheme.colorScheme.onSurface,
                 )
             }
             // Each of you, against your own part.
-            if (people.isNotEmpty()) {
+            if (people.isNotEmpty() && score.hasPayments) {
                 Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                     people.forEach { (name, theirs) ->
                         Text(
@@ -377,16 +437,96 @@ private fun ScoreCard(score: MonthScore, streak: Int, people: List<Pair<String, 
             }
             if (streak > 0) {
                 Text(
-                    "Within budget $streak ${if (streak == 1) "month" else "months in a row"}",
+                    if (streak == 1) "Last month was within budget" else "Within budget $streak months in a row",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.primary,
                 )
             }
             Text(
-                "An aim gone over counts half: that's not a big problem.",
+                "An aim up to a fifth over still counts as kept; further over counts half.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+        }
+    }
+}
+
+/**
+ * The payments behind a figure: a person's own, or everyone's for the
+ * line, with a way to change their part or the line.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun PaymentsSheet(
+    shown: FigurePayments,
+    month: YearMonth,
+    splitJoint: Boolean,
+    onDismiss: () -> Unit,
+    onChangePart: (BudgetColumn) -> Unit,
+    onChangeLine: () -> Unit,
+) {
+    val view = shown.view
+    val column = shown.column
+    val person = column?.takeIf { it.personId != null }?.name
+    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+        Column(
+            Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 32.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text(
+                listOfNotNull(person ?: column?.name, view.line.name).joinToString(" — "),
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.semantics { heading() },
+            )
+            Text(
+                monthName(month) + (view.countsLabel?.let { " · $it" } ?: ""),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            val payments = shown.payments
+            when {
+                payments == null -> LinearProgressIndicator(Modifier.fillMaxWidth())
+                payments.isEmpty() -> Text(
+                    if (person != null) "Nothing from $person's own accounts for this line this month." else "No payments for this line this month.",
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+                else -> {
+                    payments.take(MAX_PAYMENTS).forEach { payment ->
+                        Row(Modifier.fillMaxWidth().heightIn(min = 40.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                payment.date.format(java.time.format.DateTimeFormatter.ofPattern("d MMM", Locale.UK)),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.width(52.dp),
+                            )
+                            Text(
+                                payment.description,
+                                style = MaterialTheme.typography.bodyMedium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f),
+                            )
+                            Text(Money.format(payment.amountMinor), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+                        }
+                    }
+                    if (payments.size > MAX_PAYMENTS) {
+                        Text("and ${payments.size - MAX_PAYMENTS} more", style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+            }
+            if (person != null && splitJoint) {
+                Text(
+                    "Their figure on the sheet also has their part of what was paid jointly.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            HorizontalDivider()
+            if (column?.personId != null) {
+                Button(onClick = { onChangePart(column) }, modifier = Modifier.fillMaxWidth()) { Text("Change ${column.name}'s part") }
+            }
+            OutlinedButton(onClick = onChangeLine, modifier = Modifier.fillMaxWidth()) { Text("Change ${view.line.name}") }
         }
     }
 }
@@ -402,8 +542,9 @@ private fun SuggestionCard(suggestion: Suggestion, onAccept: () -> Unit, onDismi
             )
             Text(suggestion.why, style = MaterialTheme.typography.bodyMedium)
             Row {
-                TextButton(onClick = onAccept) { Text(if (suggestion.raise) "Raise it" else "Lower it") }
-                TextButton(onClick = onDismiss) { Text("Leave it") }
+                val onCard = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.onSecondaryContainer)
+                TextButton(onClick = onAccept, colors = onCard) { Text(if (suggestion.raise) "Raise it" else "Lower it") }
+                TextButton(onClick = onDismiss, colors = onCard) { Text("Leave it") }
             }
         }
     }
@@ -421,17 +562,23 @@ internal fun BudgetScoreCard(overview: BudgetOverview) = ScoreCard(
 @Composable
 private fun ShareDialog(person: String, line: String, current: Long, onDismiss: () -> Unit, onSave: (Long) -> Unit) {
     var amount by remember { mutableStateOf(Money.formatPlain(current)) }
+    val parsed = Money.parseOrNull(amount)
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("$person — $line") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("$person's part, a month. The line's total changes with it.", style = MaterialTheme.typography.bodyMedium)
-                AmountField(label = "A month", value = amount, onValueChange = { amount = it })
+                Text("$person's usual part, every month. The line's total changes with it.", style = MaterialTheme.typography.bodyMedium)
+                AmountField(
+                    label = "$person's usual part, every month",
+                    value = amount,
+                    onValueChange = { amount = it },
+                    error = if (parsed == null) "That isn't an amount" else null,
+                )
             }
         },
         confirmButton = {
-            TextButton(onClick = { Money.parseOrNull(amount)?.let(onSave) }) { Text("Save") }
+            TextButton(enabled = parsed != null, onClick = { parsed?.let(onSave) }) { Text("Save") }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
     )
@@ -473,6 +620,7 @@ private fun LineEditor(
     var follow by remember { mutableStateOf(line?.followAverage == true) }
     val changed = view?.result?.source == BudgetSource.THIS_MONTH_ONLY
     var thisMonth by remember { mutableStateOf(if (changed) Money.formatPlain(view!!.result.budgetMinor) else "") }
+    var deleting by remember { mutableStateOf(false) }
 
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         Column(
@@ -481,15 +629,38 @@ private fun LineEditor(
         ) {
             Text(if (line == null) "Add a line" else line.name, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
             OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("Called") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-            AmountField(label = "A month", value = amount, onValueChange = { amount = it })
+            val parsed = Money.parseOrNull(amount)
+            AmountField(
+                label = "Usual amount, every month",
+                value = amount,
+                onValueChange = { amount = it },
+                error = when {
+                    amount.isBlank() -> null
+                    parsed == null -> "That isn't an amount"
+                    parsed <= 0 -> "More than £0, or use \"just for this month\" below"
+                    else -> null
+                },
+            )
+            if (line != null) {
+                Text(
+                    "Changing it counts from this month on: months already scored keep the budget they had.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Column(Modifier.selectableGroup()) {
             LineKind.entries.forEach { option ->
-                Row(Modifier.fillMaxWidth().selectable(selected = kind == option, onClick = { kind = option }), verticalAlignment = Alignment.CenterVertically) {
-                    RadioButton(selected = kind == option, onClick = { kind = option })
+                Row(
+                    Modifier.fillMaxWidth().heightIn(min = 48.dp).selectable(selected = kind == option, role = Role.RadioButton, onClick = { kind = option }),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    RadioButton(selected = kind == option, onClick = null)
                     Column {
                         Text(option.label, style = MaterialTheme.typography.bodyLarge)
                         Text(option.hint, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
+            }
             }
             if (kind == LineKind.PUT_ASIDE && accounts.isNotEmpty()) {
                 AccountChoice(accounts, accountId) {
@@ -507,7 +678,10 @@ private fun LineEditor(
                 )
             }
             if (kind == LineKind.AIM) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                Row(
+                    Modifier.fillMaxWidth().heightIn(min = 48.dp).toggleable(value = follow, role = Role.Switch, onValueChange = { follow = it }),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
                     Column(Modifier.weight(1f)) {
                         Text("Follow what we usually spend", style = MaterialTheme.typography.bodyLarge)
                         Text(
@@ -516,22 +690,30 @@ private fun LineEditor(
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
-                    Switch(checked = follow, onCheckedChange = { follow = it })
+                    Switch(checked = follow, onCheckedChange = null)
                 }
             }
             HorizontalDivider()
             Text("Just for ${monthName(month)}", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
             Text(
-                "A long trip, a birthday: change it for this month only, and the usual amount comes back after.",
+                "A long trip, a birthday: change it for this month only, and the usual amount comes back after. " +
+                    "£0 leaves it out of this month's score.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            AmountField(label = "This month only (optional)", value = thisMonth, onValueChange = { thisMonth = it })
+            // Blank is "usual"; anything else must be an amount, so a typo never quietly undoes a change.
+            val only = Money.parseOrNull(thisMonth)
+            val onlyBad = thisMonth.isNotBlank() && (only == null || only < 0)
+            AmountField(
+                label = "Just for ${monthName(month)} (optional)",
+                value = thisMonth,
+                onValueChange = { thisMonth = it },
+                error = if (onlyBad) "That isn't an amount" else null,
+            )
             if (changed) TextButton(onClick = { thisMonth = "" }) { Text("Back to the usual amount") }
-            val parsed = Money.parseOrNull(amount)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(
-                    enabled = name.isNotBlank() && parsed != null && parsed > 0,
+                    enabled = name.isNotBlank() && parsed != null && parsed > 0 && !onlyBad,
                     onClick = {
                         val putAside = kind == LineKind.PUT_ASIDE
                         val saved = (line ?: BudgetLineEntity(name = name, amountMinor = 0)).copy(
@@ -543,13 +725,28 @@ private fun LineEditor(
                             accountId = if (putAside) accountId else null,
                             categoryId = if (putAside && accountId != null) null else categoryId,
                         )
-                        val only = Money.parseOrNull(thisMonth)?.takeIf { it > 0 }
-                        onSave(saved, only, changed && only == null)
+                        val forMonth = only.takeIf { thisMonth.isNotBlank() }
+                        onSave(saved, forMonth, changed && thisMonth.isBlank())
                     },
                 ) { Text("Save") }
-                if (line != null) TextButton(onClick = { onDelete(line.id) }) { Text("Delete", color = MaterialTheme.colorScheme.error) }
+                if (line != null) TextButton(onClick = { deleting = true }) { Text("Delete", color = MaterialTheme.colorScheme.error) }
             }
         }
+    }
+
+    if (deleting && line != null) {
+        AlertDialog(
+            onDismissRequest = { deleting = false },
+            title = { Text("Delete ${line.name}?") },
+            text = { Text("It comes off the budget, with any month it was changed for. Payments aren't touched.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    deleting = false
+                    onDelete(line.id)
+                }) { Text("Delete", color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = { TextButton(onClick = { deleting = false }) { Text("Keep it") } },
+        )
     }
 }
 
@@ -580,6 +777,7 @@ private fun SetupReview(
     onSave: () -> Unit,
 ) {
     val kept = setup.drafts.filter { it.include }
+    val unmatched = kept.count { !it.matched }
     LazyColumn(
         Modifier.fillMaxSize(),
         contentPadding = PaddingValues(16.dp, 8.dp, 16.dp, 32.dp),
@@ -597,6 +795,14 @@ private fun SetupReview(
                         "Untick what you don't want, and check where each one's money goes. Fuel and food are aims: going over isn't a big problem.",
                     style = MaterialTheme.typography.bodyMedium,
                 )
+                if (setup.unknownColumns.isNotEmpty()) {
+                    Text(
+                        "Not anyone in the app: " + setup.unknownColumns.joinToString(", ") +
+                            ". Their figures are in the totals but not shown as anyone's part — add them under People to split by them.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
             }
         }
         itemsIndexed(setup.drafts) { index, draft ->
@@ -610,6 +816,14 @@ private fun SetupReview(
                     style = MaterialTheme.typography.bodyMedium,
                     fontWeight = FontWeight.SemiBold,
                 )
+                if (unmatched > 0) {
+                    Text(
+                        "$unmatched ${if (unmatched == 1) "line doesn't" else "lines don't"} count anything yet — choose a category for " +
+                            "${if (unmatched == 1) "it" else "them"}, or they can't be scored.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                }
                 if (hasBudget) {
                     Text("This replaces the budget you have now.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
                 }
@@ -622,23 +836,37 @@ private fun SetupReview(
 @Composable
 private fun DraftRow(draft: DraftLine, categories: List<CategoryEntity>, accounts: List<AccountEntity>, onChange: (DraftLine) -> Unit) {
     var amount by remember(draft.name) { mutableStateOf(Money.formatPlain(draft.amountMinor)) }
+    val parsed = Money.parseOrNull(amount)
     Card(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Checkbox(checked = draft.include, onCheckedChange = { onChange(draft.copy(include = it)) })
+            Row(
+                Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                    .toggleable(value = draft.include, role = Role.Checkbox, onValueChange = { onChange(draft.copy(include = it)) }),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Checkbox(checked = draft.include, onCheckedChange = null)
+                Spacer(Modifier.width(8.dp))
                 Column(Modifier.weight(1f)) {
                     Text(draft.name, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
                     draft.sharesText?.let {
                         Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
+                    if (draft.include && !draft.matched) {
+                        Text("Choose what counts", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error)
+                    }
                 }
             }
             if (draft.include) {
-                AmountField(label = "A month", value = amount, onValueChange = { text ->
-                    amount = text
-                    Money.parseOrNull(text)?.let { onChange(draft.copy(amountMinor = it)) }
-                })
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                AmountField(
+                    label = "Usual amount, every month",
+                    value = amount,
+                    onValueChange = { text ->
+                        amount = text
+                        Money.parseOrNull(text)?.let { onChange(draft.copy(amountMinor = it)) }
+                    },
+                    error = if (parsed == null) "That isn't an amount — ${Money.format(draft.amountMinor)} is kept" else null,
+                )
+                Row(Modifier.selectableGroup(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     FilterChip(selected = !draft.isAim && !draft.isPutAside, onClick = { onChange(draft.copy(isAim = false, isPutAside = false, accountId = null)) }, label = { Text("Limit") })
                     FilterChip(selected = draft.isAim && !draft.isPutAside, onClick = { onChange(draft.copy(isAim = true, isPutAside = false, accountId = null)) }, label = { Text("Aim") })
                     FilterChip(selected = draft.isPutAside, onClick = { onChange(draft.copy(isPutAside = true, isAim = false)) }, label = { Text("Put aside") })
@@ -663,6 +891,9 @@ private fun DraftRow(draft: DraftLine, categories: List<CategoryEntity>, account
 
 private fun monthName(month: YearMonth): String =
     "${month.month.getDisplayName(TextStyle.FULL, Locale.UK)} ${month.year}"
+
+/** Payments listed behind a figure before "and N more". */
+private const val MAX_PAYMENTS = 40
 
 private val SPREADSHEET_TYPES = arrayOf(
     "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",

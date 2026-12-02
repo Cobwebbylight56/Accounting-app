@@ -279,7 +279,12 @@ class SeedRepository @Inject constructor(
      */
     suspend fun clearAllData(): AppResult<Unit> =
         runCatchingApp("Could not clear the data") {
+            database.splitDao().deleteAll()
             database.transactionDao().deleteAll()
+            database.budgetDao().deleteAllLines()
+            database.cashPotDao().deleteAll()
+            database.incomeChangeDao().deleteAll()
+            database.importProfileDao().deleteAll()
             database.recurringRuleDao().deleteAll()
             database.savingsGoalDao().deleteAll()
             database.monthlySnapshotDao().deleteAll()
@@ -287,6 +292,7 @@ class SeedRepository @Inject constructor(
             database.categoryDao().deleteAll()
             database.personDao().deleteAll()
             database.externalDataDao().deleteAll()
+            settingsRepository.forgetHousehold()
             seedIfEmpty()
         }
 

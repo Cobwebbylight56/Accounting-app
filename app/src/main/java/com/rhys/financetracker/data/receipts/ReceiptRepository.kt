@@ -65,6 +65,12 @@ class ReceiptRepository @Inject constructor(
 
     fun fileFor(fileName: String): File = File(folder, fileName)
 
+    /** Every receipt picture and its words, for "clear all data". */
+    fun deleteAllFiles() {
+        File(context.filesDir, FOLDER).deleteRecursively()
+        File(context.cacheDir, "camera").deleteRecursively()
+    }
+
     /** The exact words of a receipt that came as words, kept beside its picture. */
     private fun wordsFor(fileName: String): File = File(folder, fileName + WORDS)
 
