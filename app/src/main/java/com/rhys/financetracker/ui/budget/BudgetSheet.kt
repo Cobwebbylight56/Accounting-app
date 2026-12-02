@@ -150,21 +150,19 @@ internal fun BudgetSheet(
             val spending = overview.lines.filter { it.result.plan.goal == LineGoal.SPEND_AT_MOST }
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(vertical = 6.dp)) {
                 Text("Spent", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, modifier = Modifier.width(nameWidth))
+                // Each of you judged as the whole is: over in total but within
+                // what the aims allow still counts.
                 columns.forEachIndexed { c, column ->
-                    val spent = spending.sumOf { it.cells.getOrNull(c)?.actualMinor ?: 0L }
-                    val budget = spending.sumOf { it.cells.getOrNull(c)?.budgetMinor ?: 0L }
-                    val status = if (spent <= budget) LineStatus.UNDER else LineStatus.OVER
+                    val theirs = overview.columnScores.getOrNull(c)
+                    val spent = theirs?.spentMinor ?: spending.sumOf { it.cells.getOrNull(c)?.actualMinor ?: 0L }
+                    val budget = theirs?.budgetMinor ?: spending.sumOf { it.cells.getOrNull(c)?.budgetMinor ?: 0L }
+                    val status = theirs?.let(::spentStatus) ?: if (spent <= budget) LineStatus.UNDER else LineStatus.OVER
                     FigureCell(
                         spent, budget, status, personWidth, bold = true,
                         description = "${column.name}, all spending: ${spokenFigures(spent, budget, status)}",
                     )
                 }
-                // Over in total but within what the aims allow still counts.
-                val totalStatus = when {
-                    overview.score.wentOver -> LineStatus.OVER
-                    overview.score.leftMinor < 0 -> LineStatus.ABOUT_RIGHT
-                    else -> LineStatus.UNDER
-                }
+                val totalStatus = spentStatus(overview.score)
                 FigureCell(
                     overview.score.spentMinor, overview.score.budgetMinor, totalStatus, totalWidth, bold = true,
                     description = "All spending: ${spokenFigures(overview.score.spentMinor, overview.score.budgetMinor, totalStatus)}",
@@ -315,6 +313,13 @@ internal fun BudgetGraph(history: List<MonthScore>, selected: java.time.YearMont
     }
 }
 
+/** How a month's spending as a whole went: over only by more than the aims allow. */
+private fun spentStatus(score: MonthScore): LineStatus = when {
+    score.wentOver -> LineStatus.OVER
+    score.leftMinor < 0 -> LineStatus.ABOUT_RIGHT
+    else -> LineStatus.UNDER
+}
+
 /** "£120 spent of £150 — under budget", as a screen reader says a cell. */
 internal fun spokenFigures(spent: Long, budget: Long, status: LineStatus): String =
     "${Money.format(spent)} " + (if (budget > 0) "spent of ${Money.format(budget)}" else "spent, no budget") + " — " + statusWords(status)
@@ -362,6 +367,7 @@ internal fun gradeColourOf(grade: Grade?): Color = when (grade) {
     null -> MaterialTheme.colorScheme.onSurfaceVariant
 }
 
-private val NAME_WIDTH = 104.dp
-private val PERSON_WIDTH = 78.dp
-private val TOTAL_WIDTH = 84.dp
+// Fit a 360dp phone at the usual text size; wider as the text grows.
+private val NAME_WIDTH = 96.dp
+private val PERSON_WIDTH = 74.dp
+private val TOTAL_WIDTH = 80.dp
