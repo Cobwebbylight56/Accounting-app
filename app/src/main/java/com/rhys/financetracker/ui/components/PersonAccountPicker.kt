@@ -45,6 +45,8 @@ fun PersonAccountPicker(
     everyKind: Boolean = false,
     noneLabel: String? = null,
     onNone: () -> Unit = {},
+    /** Picking a person picks their account too; off where that must be a choice, as importing a statement. */
+    guess: Boolean = true,
 ) {
     val asAccounts = remember(accounts) {
         accounts.map { option ->
@@ -59,7 +61,7 @@ fun PersonAccountPicker(
             )
         }
     }
-    PersonAccountPicker(label, people, asAccounts, selectedId, onSelect, modifier, everyKind, noneLabel, onNone)
+    PersonAccountPicker(label, people, asAccounts, selectedId, onSelect, modifier, everyKind, noneLabel, onNone, guess)
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -74,6 +76,8 @@ fun PersonAccountPicker(
     everyKind: Boolean = false,
     noneLabel: String? = null,
     onNone: () -> Unit = {},
+    /** Picking a person picks their account too; off where that must be a choice, as importing a statement. */
+    guess: Boolean = true,
 ) {
     val owners = remember(people, accounts) { AccountOwners.of(people, accounts) }
     if (owners.groups.isEmpty()) {
@@ -115,9 +119,11 @@ fun PersonAccountPicker(
                         onClick = {
                             groupKey = group.key
                             // Their account to pay from, chosen for them.
-                            val first = accounts.filter { owners.keyOf(it) == group.key }
-                                .let { all -> all.firstOrNull { AccountOwners.paysFrom(it) } ?: all.firstOrNull() }
-                            if (first != null && owners.keyOf(selected) != group.key) onSelect(first.id)
+                            val theirAccounts = accounts.filter { owners.keyOf(it) == group.key }
+                            val first = theirAccounts.let { all -> all.firstOrNull { AccountOwners.paysFrom(it) } ?: all.firstOrNull() }
+                            // Without guessing, only when there's no choice to make.
+                            val pick = if (guess) first else theirAccounts.singleOrNull()
+                            if (pick != null && owners.keyOf(selected) != group.key) onSelect(pick.id)
                         },
                     )
                 }

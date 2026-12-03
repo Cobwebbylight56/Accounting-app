@@ -81,6 +81,7 @@ class ProgressRepository @Inject constructor(
             savedMinor = saved.netMinor,
             owedChangeMinor = owed(end, scope) - owed(start.minusDays(1), scope),
             byCategory = byCategory,
+            loanPaymentsMinor = transactionRepository.observeLoanPayments(start, end, null, scope.personIds).first(),
         )
     }
 

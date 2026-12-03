@@ -407,22 +407,38 @@ class SpreadsheetImporter @Inject constructor(
         if (wages.isEmpty()) return candidates
         val claimed = candidates.mapNotNull { it.corrects?.existingId }.toSet()
         wages.removeAll { it.id in claimed }
-        return candidates.map { candidate ->
+        // Every row that could be each wage, best first — worded like pay,
+        // nearest the amount, nearest the day — so £1,000 from Alex the day
+        // before payday doesn't take the wage's place from the salary itself.
+        data class WageMatch(val index: Int, val wage: com.rhys.financetracker.data.local.projection.ExistingEntry, val score: Long)
+        val pairs = candidates.flatMapIndexed { index, candidate ->
             if (!candidate.isImportable || candidate.corrects != null || candidate.isAlreadyPresent ||
                 candidate.transactionType != TransactionType.INCOME
             ) {
-                return@map candidate
+                return@flatMapIndexed emptyList()
             }
-            val date = candidate.dateIso?.let(DateUtils::parseIsoOrNull) ?: return@map candidate
-            val wage = wages
-                .filter { entry ->
-                    kotlin.math.abs(entry.date.toEpochDay() - date.toEpochDay()) <= WAGE_MARGIN_DAYS &&
-                        candidate.amountMinor * 2 >= entry.amountMinor &&
-                        candidate.amountMinor <= entry.amountMinor * 2
-                }
-                .minByOrNull { kotlin.math.abs(it.date.toEpochDay() - date.toEpochDay()) }
-                ?: return@map candidate
-            wages.remove(wage)
+            val date = candidate.dateIso?.let(DateUtils::parseIsoOrNull) ?: return@flatMapIndexed emptyList()
+            val payLike = PAY_WORDS.containsMatchIn(candidate.name.lowercase())
+            wages.filter { entry ->
+                kotlin.math.abs(entry.date.toEpochDay() - date.toEpochDay()) <= WAGE_MARGIN_DAYS &&
+                    candidate.amountMinor * 2 >= entry.amountMinor &&
+                    candidate.amountMinor <= entry.amountMinor * 2
+            }.map { entry ->
+                val days = kotlin.math.abs(entry.date.toEpochDay() - date.toEpochDay())
+                val off = kotlin.math.abs(entry.amountMinor - candidate.amountMinor)
+                WageMatch(index, entry, (if (payLike) 0L else 1_000_000_000L) + off + days * 1_000L)
+            }
+        }.sortedBy { it.score }
+        val chosen = mutableMapOf<Int, com.rhys.financetracker.data.local.projection.ExistingEntry>()
+        val used = mutableSetOf<Long>()
+        pairs.forEach { pair ->
+            if (pair.index !in chosen && pair.wage.id !in used) {
+                chosen[pair.index] = pair.wage
+                used += pair.wage.id
+            }
+        }
+        return candidates.mapIndexed { index, candidate ->
+            val wage = chosen[index] ?: return@mapIndexed candidate
             candidate.copy(
                 categoryName = candidate.categoryName ?: SALARY_CATEGORY,
                 correctsWage = true,
@@ -435,6 +451,8 @@ class SpreadsheetImporter @Inject constructor(
             )
         }
     }
+
+    private val PAY_WORDS = Regex("""\b(salary|wages?|pay|payroll|bgc|ltd|limited|plc|nhs|council|hmrc)\b""")
 
     /**
      * The person's other accounts a row on [accountId]'s statement could be
@@ -672,8 +690,11 @@ class SpreadsheetImporter @Inject constructor(
             val earlier = transactionDao.sameMovement(accountId, type.name, candidate.amountMinor, date, date)
                 .firstOrNull { entry ->
                     val old = TransactionFingerprint.normaliseDescription(entry.description)
+                    // Either reading's wording inside the other's: a PDF's
+                    // "Contactless Payment FRIERS STORE" and the CSV's "FRIERS STORE".
                     entry.id !in claimed && entry.source == RecordSource.STATEMENT &&
-                        old.isNotBlank() && name.startsWith("$old ")
+                        old.isNotBlank() && name.isNotBlank() && old != name &&
+                        (name.startsWith("$old ") || " $name ".contains(" $old ") || " $old ".contains(" $name "))
                 } ?: return@map candidate
             claimed += earlier.id
             candidate.copy(

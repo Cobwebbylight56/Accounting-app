@@ -194,7 +194,7 @@ class LivePaymentRepository @Inject constructor(
         // the same into the other. One move — not spending at one and income
         // at the other.
         val own = accounts.filter { it.holding != Holding.OWED }.map { it.id }.toSet()
-        LiveTwins.otherSide(app, alert.type, accountId, now, recent, own)?.let { other ->
+        LiveTwins.otherSide(app, alert.type, accountId, now, recent, own, alert.payee, accounts.associate { it.id to it.name })?.let { other ->
             val first = transactionDao.getById(other.id) ?: return@let
             val move = TidyUpRepository.asTransfer(first, accountId, now).copy(notes = first.notes ?: MOVE_NOTE)
             transactionDao.update(move)

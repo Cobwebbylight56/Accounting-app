@@ -86,6 +86,7 @@ fun DashboardScreen(
     onOpenProgress: () -> Unit = {},
     viewModel: DashboardViewModel = hiltViewModel(),
 ) {
+    androidx.lifecycle.compose.LifecycleEventEffect(androidx.lifecycle.Lifecycle.Event.ON_RESUME) { viewModel.followToday() }
     val state by viewModel.state.collectAsStateWithLifecycle()
     val sharedPeople by viewModel.sharedPeopleIds.collectAsStateWithLifecycle()
     var choosingShared by rememberSaveable { mutableStateOf(false) }

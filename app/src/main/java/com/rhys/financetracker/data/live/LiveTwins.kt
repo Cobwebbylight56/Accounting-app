@@ -78,15 +78,37 @@ object LiveTwins {
      * the other way round — or null. [own] is the accounts money can move
      * between: not cards and loans, whose payments are matched apart.
      */
-    fun otherSide(app: String, type: TransactionType, accountId: Long, now: Long, rows: List<Row>, own: Set<Long>): Row? {
+    fun otherSide(
+        app: String,
+        type: TransactionType,
+        accountId: Long,
+        now: Long,
+        rows: List<Row>,
+        own: Set<Long>,
+        payee: String? = null,
+        accountNames: Map<Long, String> = emptyMap(),
+    ): Row? {
         if (type == TransactionType.TRANSFER || accountId !in own || app in BankApps.ALSO_TOLD_BY_BANK) return null
         val opposite = if (type == TransactionType.INCOME) TransactionType.EXPENSE else TransactionType.INCOME
         return rows.filter { row ->
             row.hash.startsWith("live:") && row.type == opposite && row.app != app && row.app !in BankApps.ALSO_TOLD_BY_BANK &&
                 row.accountId != accountId && row.accountId in own &&
-                now - row.createdAt <= MOVE_MILLIS
+                now - row.createdAt <= MOVE_MILLIS &&
+                // Something to say it's a move: one side names the other's
+                // account or reads like a transfer. £20 to a friend and £20
+                // from another friend ten minutes later aren't one move.
+                (accountNames.isEmpty() || saysMove(payee, accountNames[row.accountId]) || saysMove(row.description, accountNames[accountId]))
         }.maxByOrNull { it.createdAt }
     }
+
+    private fun saysMove(payee: String?, otherAccount: String?): Boolean {
+        fun words(text: String?) = text.orEmpty().lowercase().split(Regex("[^a-z0-9]+")).filter { it.length >= 3 }.toSet()
+        val said = words(payee)
+        return said.intersect(words(otherAccount) - GENERIC - setOf("account", "current", "bank")).isNotEmpty() ||
+            said.any { it in MOVE_WORDS }
+    }
+
+    private val MOVE_WORDS = setOf("transfer", "tfr", "trf", "moved", "own", "savings", "saver", "isa", "pot")
 
     /**
      * A payment added twice by an earlier version: [extra] is put away and

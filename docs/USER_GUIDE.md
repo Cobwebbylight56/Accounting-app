@@ -1635,7 +1635,7 @@ At the **start of every month**, and again **halfway through** (from the 15th),
 a pop-up says how it's going against the month before — for the two of you
 **Together**, and for **each of you** on your own money:
 
-- **Doing better**, **Much the same** or **Needs improving**, with one line
+- **Doing better**, **Much the same** or **More went out**, with one line
   saying why — "Better than August: £300 less spent and £200 more put aside."
 - Each figure against before: **Spent**, **Put aside**, **Money in**, **Left
   over**, and whether what's **owed on cards and loans** went up or came down.

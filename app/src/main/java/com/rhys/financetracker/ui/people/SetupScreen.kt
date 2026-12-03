@@ -126,7 +126,9 @@ class SetupViewModel @Inject constructor(
                         form.value = current.copy(error = "Enter a name")
                         return@launch
                     }
-                    when (val made = setup.createPerson(current.name, current.colorHex)) {
+                    val made = current.personId?.let { setup.renamePerson(it, current.name, current.colorHex) }
+                        ?: setup.createPerson(current.name, current.colorHex)
+                    when (made) {
                         is AppResult.Success -> form.value =
                             current.copy(personId = made.data, step = SetupStep.PAY)
                         is AppResult.Failure -> form.value = current.copy(error = made.message)

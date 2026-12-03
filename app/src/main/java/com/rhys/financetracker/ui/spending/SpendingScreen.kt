@@ -136,6 +136,16 @@ class SpendingViewModel @Inject constructor(
 
     private val month = MutableStateFlow(DateUtils.currentYearMonth())
     private val personId = MutableStateFlow<Long?>(null)
+    private var monthWhenLooked = DateUtils.currentYearMonth()
+
+    /** Back on screen into a new month: "this month" moves on with it. */
+    fun followToday() {
+        val now = DateUtils.currentYearMonth()
+        if (now != monthWhenLooked) {
+            if (month.value == monthWhenLooked) month.value = now
+            monthWhenLooked = now
+        }
+    }
 
     /**
      * The entries that are subscription payments, found once from the
@@ -208,7 +218,8 @@ class SpendingViewModel @Inject constructor(
                 // Money to people is a transfer, not spending; Money with
                 // people is where it is shown.
                 payees = payments
-                    .filterNot { it.isPersonTransfer || it.transaction.isOneOff }
+                    // As Spent counts: not money to people, not one-offs, not savings.
+                    .filterNot { it.isPersonTransfer || it.transaction.isOneOff || it.categoryKind == com.rhys.financetracker.domain.model.CategoryKind.SAVING }
                     .groupBy { PayeeNames.of(it.transaction.description).ifBlank { it.transaction.description.trim() } }
                     .map { (name, rows) -> PayeeTotal(name, rows.sumOf { it.transaction.amountMinor }, rows.size) }
                     .sortedByDescending { it.totalMinor }
@@ -238,7 +249,8 @@ class SpendingViewModel @Inject constructor(
             val upTo = if (m == DateUtils.currentYearMonth()) DateUtils.today().dayOfMonth else days
             fun running(rows: List<com.rhys.financetracker.data.local.projection.TransactionWithDetails>, length: Int): List<Long> {
                 val byDay = LongArray(length)
-                rows.filterNot { it.isPersonTransfer }.forEach { row ->
+                // The same payments the Spent total counts, so the line ends where it does.
+                rows.filterNot { it.isPersonTransfer || it.transaction.isOneOff || it.categoryKind == com.rhys.financetracker.domain.model.CategoryKind.SAVING }.forEach { row ->
                     val day = row.transaction.date.dayOfMonth
                     if (day in 1..length) byDay[day - 1] += row.transaction.amountMinor
                 }
@@ -360,6 +372,7 @@ fun SpendingScreen(
     onOpenAdvice: () -> Unit = {},
     viewModel: SpendingViewModel = hiltViewModel(),
 ) {
+    androidx.lifecycle.compose.LifecycleEventEffect(androidx.lifecycle.Lifecycle.Event.ON_RESUME) { viewModel.followToday() }
     val state by viewModel.state.collectAsStateWithLifecycle()
     val graphs by viewModel.graphs.collectAsStateWithLifecycle()
     val (whereView, setWhereView) = rememberCardView("spending_where", BreakdownView.CHART)

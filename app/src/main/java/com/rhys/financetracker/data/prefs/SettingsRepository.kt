@@ -72,6 +72,7 @@ class SettingsRepository @Inject constructor(
         val LAST_RESORT_SUMMARY = stringPreferencesKey("last_resort_summary")
         val LAST_RESORT_UNDO = stringPreferencesKey("last_resort_undo")
         val BACKUP_NUDGE_SNOOZED_UNTIL = longPreferencesKey("backup_nudge_snoozed_until")
+        val LIVE_NOT_ADDED_SEEN = longPreferencesKey("live_not_added_seen")
         val LIVE_ALERTS = booleanPreferencesKey("live_alerts")
         val LIVE_ALERT_ACCOUNTS = stringPreferencesKey("live_alert_accounts")
         val LIVE_ALERT_APPS = stringSetPreferencesKey("live_alert_apps")
@@ -178,6 +179,7 @@ class SettingsRepository @Inject constructor(
                 .mapNotNull { pair -> pair.split('=').takeIf { it.size == 2 }?.let { it[0] to it[1] } }
                 .toMap(),
             backupNudgeSnoozedUntil = prefs[Keys.BACKUP_NUDGE_SNOOZED_UNTIL],
+            liveNotAddedSeenAt = prefs[Keys.LIVE_NOT_ADDED_SEEN] ?: 0L,
             liveAlerts = prefs[Keys.LIVE_ALERTS] ?: false,
             liveAlertAccounts = prefs[Keys.LIVE_ALERT_ACCOUNTS].orEmpty().split(';')
                 .mapNotNull { pair ->
@@ -366,6 +368,9 @@ class SettingsRepository @Inject constructor(
 
     /** Hides the backup reminder on Home until [until] (epoch millis). */
     suspend fun snoozeBackupNudge(until: Long) = put(Keys.BACKUP_NUDGE_SNOOZED_UNTIL, until)
+
+    /** The alerts not added so far have been seen; only newer ones are mentioned. */
+    suspend fun markLiveNotAddedSeen(at: Long) = put(Keys.LIVE_NOT_ADDED_SEEN, at)
 
     /** Adding payments from banking apps' alerts, on or off. */
     suspend fun setLiveAlerts(enabled: Boolean) = put(Keys.LIVE_ALERTS, enabled)
@@ -595,6 +600,8 @@ data class AppSettings(
     val cardViews: Map<String, String> = emptyMap(),
     /** The backup reminder stays hidden until then (epoch millis). */
     val backupNudgeSnoozedUntil: Long? = null,
+    /** When the bank alerts that couldn't be added were last looked at. */
+    val liveNotAddedSeenAt: Long = 0L,
     /** Payments are added the moment a banking app's alert says money moved. */
     val liveAlerts: Boolean = false,
     /** The account each app's alerts go to, by package name; the rest are chosen automatically. */

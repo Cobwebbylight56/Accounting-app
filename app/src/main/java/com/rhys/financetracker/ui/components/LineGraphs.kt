@@ -1,5 +1,7 @@
 package com.rhys.financetracker.ui.components
 
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.unit.sp
 import android.graphics.Paint
 import android.graphics.RectF
 import android.provider.Settings
@@ -123,19 +125,28 @@ fun TrendLineChart(
     val tooltipInk = MaterialTheme.colorScheme.inverseOnSurface
     val highlight = MaterialTheme.colorScheme.primary
 
+    // A short summary — each line's latest figure — rather than every point;
+    // the points can each be opened with the actions below. A line that
+    // stops (this month so far) isn't read as £0 for the days to come.
     val description = "Line graph, ${labels.first()} to ${labels.last()}. " +
         series.joinToString(". ") { line ->
-            line.name + ": " + labels.indices.joinToString(", ") { i ->
-                "${labels[i]} ${Money.format(line.values.getOrElse(i) { 0L })}"
-            }
-        } + ". Tap the graph to read a month."
+            val lastIndex = labels.indices.lastOrNull { line.values.getOrNull(it) != null }
+            line.name + (lastIndex?.let { ": ${labels[it]} ${Money.format(line.values[it])}" } ?: "")
+        } + if (onPointClick != null) ". Use the actions to open a point." else ""
 
     Column(modifier = modifier) {
         Canvas(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(height)
-                .semantics { contentDescription = description }
+                .semantics {
+                    contentDescription = description
+                    if (onPointClick != null) {
+                        customActions = labels.mapIndexed { index, label ->
+                            androidx.compose.ui.semantics.CustomAccessibilityAction("Open $label") { onPointClick(index); true }
+                        }
+                    }
+                }
                 .pointerInput(points) {
                     detectTapGestures { tap ->
                         val index = indexAt(tap.x, size.width.toFloat(), points, 44.dp.toPx(), 12.dp.toPx())
@@ -163,7 +174,7 @@ fun TrendLineChart(
 
             val labelPaint = Paint().apply {
                 isAntiAlias = true
-                textSize = 11.dp.toPx()
+                textSize = 11.sp.toPx()
                 color = muted.toArgb()
             }
 
@@ -279,7 +290,7 @@ fun TrendLineChart(
                     .sortedBy { it.second }
                 var lastY = -1000f
                 labelPaint.color = ink.toArgb()
-                labelPaint.textSize = 11.dp.toPx()
+                labelPaint.textSize = 11.sp.toPx()
                 ends.forEach { (line, y) ->
                     val last = line.values.take(points).size - 1
                     val placed = maxOf(y - 9.dp.toPx(), lastY + 13.dp.toPx())
@@ -387,7 +398,7 @@ private fun DrawScope.tooltip(
 ) {
     val paint = Paint().apply {
         isAntiAlias = true
-        textSize = 12.dp.toPx()
+        textSize = 12.sp.toPx()
         color = ink.toArgb()
     }
     val lines = rows.map { (line, value) -> line to "${line.name}  ${Money.format(value)}" }

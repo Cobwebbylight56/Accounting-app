@@ -155,4 +155,11 @@ interface SavingsGoalDao {
 
     @Query("DELETE FROM savings_goals")
     suspend fun deleteAll()
+
+    /** A goal about to go: payments and regular payments stop pointing at it. */
+    @Query("UPDATE transactions SET savings_goal_id = NULL WHERE savings_goal_id = :goalId")
+    suspend fun unlinkPayments(goalId: Long)
+
+    @Query("UPDATE recurring_rules SET savings_goal_id = NULL WHERE savings_goal_id = :goalId")
+    suspend fun unlinkRules(goalId: Long)
 }

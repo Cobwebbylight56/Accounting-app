@@ -37,7 +37,8 @@ data class ProgressReport(
     enum class Verdict(val label: String) {
         BETTER("Doing better"),
         STEADY("Much the same"),
-        WORSE("Needs improving"),
+        // Says what happened, not a judgement — a car repair is a one-off, not a failing.
+        WORSE("More went out"),
     }
 
     /** One figure, now and before; [better] null when it barely moved or is just for information. */
@@ -61,9 +62,14 @@ data class ProgressFigures(
     val owedChangeMinor: Long,
     /** Spending by category name. */
     val byCategory: Map<String, Long> = emptyMap(),
+    /** Paid off loans and the mortgage. */
+    val loanPaymentsMinor: Long = 0L,
 ) {
-    /** What came in, less what went out. */
-    val leftOverMinor: Long get() = moneyInMinor - spentMinor
+    /**
+     * What came in, less what went out, was put aside and paid off loans —
+     * the same "left over" as Home, so the two never disagree.
+     */
+    val leftOverMinor: Long get() = moneyInMinor - spentMinor - savedMinor - loanPaymentsMinor
 
     val isEmpty: Boolean get() = moneyInMinor == 0L && spentMinor == 0L && savedMinor == 0L
 }

@@ -34,7 +34,8 @@ class MoneySummaryTest {
         )
         assertTrue(text.startsWith("Here's a summary of our household's money for October 2026"))
         assertTrue(text.contains("- Money in: £3,210.00"))
-        assertTrue(text.contains("- Left over: £229.50"))
+        // In £3,210, out £2,980.50, £150 put aside: the same left over as Home.
+        assertTrue(text.contains("- Left over: £79.50"))
         assertTrue(text.contains("- Owed on cards and loans: down £120.00"))
         assertTrue(text.contains("- Spent: £120.00 more"))
         assertTrue(text.contains("- Groceries: £512.20\n- Fuel: £180.00"))
@@ -48,7 +49,7 @@ class MoneySummaryTest {
         val text = MoneySummary.text(
             MoneySummary.Input("November 2026 so far", october.copy(spentMinor = 330_000, byCategory = many)),
         )
-        assertTrue(text.contains("- Left over: −£90.00"))
+        assertTrue(text.contains("- Left over: −£240.00"))
         assertTrue(text.contains("- Everything else (3 more): £60.00"))
         assertFalse(text.contains("Compared with"))
         assertFalse(text.contains("Where things stand now"))

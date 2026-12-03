@@ -55,14 +55,19 @@ class AccountsViewModel @Inject constructor(
             // account and back.
             people = people.filterNot { it.isArchived },
             showArchived = archived,
-            totalAssetsMinor = visible.filterNot { it.isLiability }.sumOf { it.balanceMinor },
-            availableMinor = visible.filterNot { it.isLiability || it.isSavings }.sumOf { it.balanceMinor },
-            savedMinor = visible.filter { it.isSavings }.sumOf { it.balanceMinor },
-            totalLiabilitiesMinor = visible.filter { it.isLiability }.sumOf { it.balanceMinor },
-            netWorthMinor = visible.sumOf { it.netWorthContributionMinor },
+            // Totals are what you have now: archived accounts shown for
+            // reference don't change them.
+            totalAssetsMinor = active(accounts).filterNot { it.isLiability }.sumOf { it.balanceMinor },
+            availableMinor = active(accounts).filterNot { it.isLiability || it.isSavings }.sumOf { it.balanceMinor },
+            savedMinor = active(accounts).filter { it.isSavings }.sumOf { it.balanceMinor },
+            totalLiabilitiesMinor = active(accounts).filter { it.isLiability }.sumOf { it.balanceMinor },
+            netWorthMinor = active(accounts).sumOf { it.netWorthContributionMinor },
             message = text,
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), AccountsState())
+
+    private fun active(accounts: List<com.rhys.financetracker.data.local.projection.AccountWithBalance>) =
+        accounts.filterNot { it.account.isArchived }
 
     /**
      * Groups accounts under their owner, with shared accounts in their own

@@ -93,6 +93,10 @@ class StatementRepairRepository @Inject constructor(
         }
         val now = Instant.now().toEpochMilli()
         val fixed = rows.mapNotNull { row ->
+            // Done once only: a row already put right (or moved since, by
+            // hand) is left as it is — moving it back each time Home opened
+            // undid your choice and wrapped "Card payment (…)" round it again.
+            if (row.notes.orEmpty().contains(WALLET_CARD) || row.description.startsWith("Card payment (")) return@mapNotNull null
             val card = BankAlertParser.cardIn(row.description, "") ?: return@mapNotNull null
             val cardAccount = BankApps.pickByCard(card, options) ?: return@mapNotNull null
             val repaid = row.type == TransactionType.TRANSFER && row.transferAccountId == cardAccount

@@ -280,7 +280,9 @@ class AccountRepository @Inject constructor(
             // Pay-later plans end too: the last of the three payments and it is done.
             val isLoan = account.type == AccountType.LOAN || account.type == AccountType.MORTGAGE ||
                 account.type == AccountType.PAY_LATER
-            val wasOwed = account.openingBalanceMinor < 0L || (account.creditLimitMinor ?: 0L) > 0L
+            // Really owed something once: a limit alone isn't a debt, and a
+            // new pay-later account with nothing on it isn't "paid off".
+            val wasOwed = account.openingBalanceMinor < 0L
             return isLoan && wasOwed && !account.isArchived && item.balanceMinor >= 0L
         }
     }

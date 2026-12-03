@@ -235,6 +235,20 @@ class DashboardViewModel @Inject constructor(
     /** The month the dashboard is showing; the user can step back through history. */
     private val visibleMonth = MutableStateFlow(DateUtils.currentYearMonth())
 
+    private var monthWhenLooked = DateUtils.currentYearMonth()
+
+    /**
+     * Back on screen: if a new month began while the app was open and it was
+     * showing "this month", it moves on to the new one.
+     */
+    fun followToday() {
+        val now = DateUtils.currentYearMonth()
+        if (now != monthWhenLooked) {
+            if (visibleMonth.value == monthWhenLooked) visibleMonth.value = now
+            monthWhenLooked = now
+        }
+    }
+
     private val accounts: StateFlow<List<AccountWithBalance>> =
         accountRepository.observeWithBalances()
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())

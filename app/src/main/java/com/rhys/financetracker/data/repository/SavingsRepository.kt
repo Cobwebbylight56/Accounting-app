@@ -72,6 +72,8 @@ class SavingsRepository @Inject constructor(
 
     suspend fun delete(goal: SavingsGoalEntity): AppResult<Unit> =
         runCatchingApp("Could not delete this savings goal") {
+            goalDao.unlinkPayments(goal.id)
+            goalDao.unlinkRules(goal.id)
             goalDao.delete(goal)
         }
 

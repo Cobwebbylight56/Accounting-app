@@ -32,7 +32,7 @@ object CardStatementJunk {
 
     private val SMALL_PRINT = listOf(
         "protect your identity", "going abroad", "will be taken", "if you make", "foreign transactions",
-        "allocation of payments", "detach", "payment slip", "bank giro", "cashier",
+        "allocation of payments", "detach", "payment slip", "bank giro credit slip", "cashier's stamp", "for cashier use",
     )
 
     private val GREETINGS = setOf("dear", "hello", "hi")

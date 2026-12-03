@@ -74,7 +74,12 @@ class CsvExporter @Inject constructor() {
      * Quotes a field when it contains a comma, a quote or a line break, and
      * doubles any quote inside it — the CSV convention every spreadsheet reads.
      */
-    private fun escape(value: String): String {
+    private fun escape(raw: String): String {
+        // Text that a spreadsheet would run as a formula — a payment
+        // reference of "=HYPERLINK(…)" — starts with an apostrophe, so it's
+        // shown as words. A minus amount is still a number.
+        val formula = raw.isNotEmpty() && (raw[0] in "=+@\t\r" || (raw[0] == '-' && raw.getOrNull(1)?.isDigit() != true && raw.length > 1))
+        val value = if (formula) "'$raw" else raw
         val needsQuotes = value.any { it == ',' || it == '"' || it == '\n' || it == '\r' }
         val escaped = value.replace("\"", "\"\"")
         return if (needsQuotes) "\"$escaped\"" else escaped

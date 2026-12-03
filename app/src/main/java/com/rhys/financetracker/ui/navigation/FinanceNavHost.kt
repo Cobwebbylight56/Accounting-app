@@ -769,4 +769,5 @@ private fun inboxRoutes(navController: NavHostController) = com.rhys.financetrac
     openBills = { navController.navigate(Routes.SUBSCRIPTIONS) },
     openBackup = { navController.navigate(Routes.SETTINGS_BACKUP) },
     sortEverything = { navController.navigate(Routes.SORT_EVERYTHING) },
+    openLivePayments = { navController.navigate(Routes.SETTINGS_LIVE_PAYMENTS) },
 )

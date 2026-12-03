@@ -31,6 +31,12 @@ class HouseholdSetupRepository @Inject constructor(
     private val recurringRepository: RecurringRepository,
 ) {
 
+    /** A name or colour put right after going back a step: the same person, not a second one. */
+    suspend fun renamePerson(id: Long, name: String, colorHex: String): AppResult<Long> {
+        val person = peopleRepository.get(id) ?: return createPerson(name, colorHex)
+        return peopleRepository.save(person.copy(name = name.trim(), colorHex = colorHex))
+    }
+
     /** Makes the person, with their yearly pay if given. */
     suspend fun createPerson(
         name: String,

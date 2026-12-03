@@ -549,6 +549,8 @@ private fun DetectedStatementCard(state: ImportState, viewModel: ImportViewModel
                 selectedId = chosen?.id,
                 onSelect = { id -> chosen = accounts.firstOrNull { it.id == id } },
                 everyKind = true,
+                // Which statement goes where is never a guess.
+                guess = false,
             )
         } else {
             // The button above adds one of the right kind.

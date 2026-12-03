@@ -91,7 +91,7 @@ data class InboxItem(
     /** For a price rise: "subscription key:new amount", to say it's been seen. */
     val riseKey: String? = null,
 ) {
-    enum class Kind { RESORTED, UNSORTED, TO_CHECK, OLD_ALERTS, MISSING_STATEMENT, SUBSCRIPTION_MISSED, PRICE_RISE, BACKUP }
+    enum class Kind { RESORTED, UNSORTED, TO_CHECK, OLD_ALERTS, MISSING_STATEMENT, SUBSCRIPTION_MISSED, PRICE_RISE, BACKUP, LIVE_NOT_ADDED }
 }
 
 /** Where an inbox item's action goes; the screen hands these to navigation. */
@@ -103,6 +103,7 @@ data class InboxRoutes(
     val openBills: () -> Unit,
     val openBackup: () -> Unit,
     val sortEverything: () -> Unit,
+    val openLivePayments: () -> Unit = {},
 )
 
 /**
@@ -257,6 +258,23 @@ class InboxViewModel @Inject constructor(
                 )
             }
             val now = System.currentTimeMillis()
+            // Bank alerts that came in but couldn't be added, so the money
+            // isn't quietly missing from the figures.
+            val notAdded = settings.liveAlertLog.filter {
+                it.outcome == "Not added" && it.at > maxOf(settings.liveNotAddedSeenAt, now - WEEK_MS)
+            }
+            if (notAdded.isNotEmpty()) {
+                add(
+                    InboxItem(
+                        InboxItem.Kind.LIVE_NOT_ADDED,
+                        title = if (notAdded.size == 1) "A bank alert wasn't added" else "${notAdded.size} bank alerts weren't added",
+                        detail = "The app couldn't tell which account " + (if (notAdded.size == 1) "it was" else "they were") +
+                            " for. Choose an account for the app, and the next ones go straight in.",
+                        action = "Choose",
+                        secondAction = "Seen",
+                    ),
+                )
+            }
             val backupDue = settings.backupReminder && balances.isNotEmpty() &&
                 (settings.lastBackupAt == null || now - settings.lastBackupAt > BACKUP_AFTER_MS) &&
                 (settings.backupNudgeSnoozedUntil == null || now > settings.backupNudgeSnoozedUntil)
@@ -291,6 +309,10 @@ class InboxViewModel @Inject constructor(
                 routes.openBills()
             }
             InboxItem.Kind.BACKUP -> routes.openBackup()
+            InboxItem.Kind.LIVE_NOT_ADDED -> {
+                viewModelScope.launch { settingsRepository.markLiveNotAddedSeen(System.currentTimeMillis()) }
+                routes.openLivePayments()
+            }
         }
     }
 
@@ -311,6 +333,9 @@ class InboxViewModel @Inject constructor(
             InboxItem.Kind.RESORTED -> viewModelScope.launch { tidyUp.undoLastResort() }
             InboxItem.Kind.BACKUP -> viewModelScope.launch {
                 settingsRepository.snoozeBackupNudge(System.currentTimeMillis() + SNOOZE_MS)
+            }
+            InboxItem.Kind.LIVE_NOT_ADDED -> viewModelScope.launch {
+                settingsRepository.markLiveNotAddedSeen(System.currentTimeMillis())
             }
             InboxItem.Kind.MISSING_STATEMENT -> viewModelScope.launch {
                 val id = item.accountId ?: return@launch
@@ -343,6 +368,7 @@ private fun iconFor(kind: InboxItem.Kind): ImageVector = when (kind) {
     InboxItem.Kind.SUBSCRIPTION_MISSED -> Icons.Outlined.Subscriptions
     InboxItem.Kind.PRICE_RISE -> Icons.AutoMirrored.Outlined.TrendingUp
     InboxItem.Kind.BACKUP -> Icons.Outlined.Backup
+    InboxItem.Kind.LIVE_NOT_ADDED -> Icons.Outlined.Bolt
 }
 
 /** Once per time the app runs: the pop-up does not come back on every visit to Home. */
@@ -388,7 +414,9 @@ fun NeedsALookPopup(
                             .fillMaxWidth()
                             .clickable {
                                 open = false
-                                viewModel.act(item, routes)
+                                // A re-sort note stays in Needs a look, with its
+                                // "Put them back", rather than being cleared here.
+                                if (item.kind != InboxItem.Kind.RESORTED) viewModel.act(item, routes)
                             }
                             .padding(vertical = 8.dp),
                         verticalAlignment = Alignment.CenterVertically,
