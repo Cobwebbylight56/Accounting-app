@@ -250,6 +250,9 @@ class ReceiptRepository @Inject constructor(
         val claimed = mutableSetOf<Long>()
         return listed.map { payment ->
             val date = payment.date ?: return@map null
+            // Only spending is looked for: money in isn't the same as a
+            // payment out of the same amount.
+            if (payment.isMoneyIn) return@map null
             receiptDao.paymentsFor(payment.amountMinor, date.minusDays(1), date.plusDays(1), date)
                 .firstOrNull { it.id !in claimed }
                 ?.id
@@ -266,10 +269,16 @@ class ReceiptRepository @Inject constructor(
     suspend fun addListed(listed: List<ScreenText.ListedPayment>, accountId: Long): Int {
         val learned = learned()
         var added = 0
+        // Two £1.25 Tesco trips on one day are two: each copy on the
+        // screenshot gets its own mark, so only a second reading is skipped.
+        val seen = mutableMapOf<String, Int>()
         for (payment in listed) {
             val date = payment.date ?: continue
             val type = if (payment.isMoneyIn) TransactionType.INCOME else TransactionType.EXPENSE
-            val hash = "shot:${payment.amountMinor}:$date:${TransactionFingerprint.normaliseDescription(payment.payee)}"
+            val base = "shot:${payment.amountMinor}:$date:${TransactionFingerprint.normaliseDescription(payment.payee)}"
+            val copy = seen.getOrDefault(base, 0)
+            seen[base] = copy + 1
+            val hash = if (copy == 0) base else "$base:$copy"
             if (transactionDao.countWithHash(hash) > 0) continue
             transactionDao.insert(
                 TransactionEntity(

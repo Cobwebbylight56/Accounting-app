@@ -237,7 +237,7 @@ internal fun DisposableIncomeCard(state: DashboardState) {
     val summary = state.summary
     val payday = state.untilPayday
     if (payday != null) {
-        SectionCard(title = if (payday.payday != null) "Left until payday" else "Left this month") {
+        SectionCard(title = payday.payday?.let { "Safe to spend until ${com.rhys.financetracker.core.time.DateUtils.formatShort(it)}" } ?: "Safe to spend this month") {
             StatTile(
                 label = payday.payday?.let { "Until ${DateUtils.formatShort(it)}" } ?: "To the end of the month",
                 value = Money.format(payday.leftMinor, showSign = true),

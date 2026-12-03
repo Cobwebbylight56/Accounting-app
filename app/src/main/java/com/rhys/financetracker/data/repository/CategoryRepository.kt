@@ -111,6 +111,7 @@ class CategoryRepository @Inject constructor(
             if (category.isSystem) {
                 error("\"${category.name}\" is a built-in category. Archive it instead.")
             }
+            categoryDao.forgetChoicesFor(category.id)
             categoryDao.delete(category)
         }
 

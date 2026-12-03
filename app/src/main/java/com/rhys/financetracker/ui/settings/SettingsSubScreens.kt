@@ -130,20 +130,9 @@ fun AppearanceSettingsScreen(
             onCheckedChange = viewModel::setShowIntro,
         )
 
-        SettingsGroupHeader("Currency")
-        Column(modifier = Modifier.padding(horizontal = 16.dp)) {
-            DropdownField(
-                label = "Currency",
-                options = listOf("GBP", "EUR", "USD", "AUD", "CAD", "NZD"),
-                selected = state.settings.currencyCode,
-                onSelect = viewModel::setCurrency,
-                optionLabel = { it },
-            )
-        }
-        SettingsNote(
-            "Changing the currency changes how amounts are shown. It does not convert " +
-                "anything you have already entered.",
-        )
+        // The currency choice is gone: amounts are always pounds — receipts,
+        // statements and Ask Claude all read them as £ — and choosing another
+        // changed nothing, which only misled.
     }
 }
 

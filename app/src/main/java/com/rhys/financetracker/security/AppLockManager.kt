@@ -35,6 +35,15 @@ class AppLockManager @Inject constructor(
     /** True while the lock screen should be covering the app. */
     val isLocked: StateFlow<Boolean> = _isLocked.asStateFlow()
 
+    private val _ready = MutableStateFlow(false)
+
+    /**
+     * False until it's known whether the app starts locked: nothing of the
+     * app is drawn before then, so a screen brought back after Android
+     * closed it never shows for a moment before the lock covers it.
+     */
+    val ready: StateFlow<Boolean> = _ready.asStateFlow()
+
     private var backgroundedAt: Long? = null
     private var scope: CoroutineScope? = null
 
@@ -58,6 +67,7 @@ class AppLockManager @Inject constructor(
         scope.launch {
             val settings = settingsRepository.settings.first()
             _isLocked.value = settings.isLockEnabled && pinStore.isPinSet
+            _ready.value = true
         }
     }
 

@@ -436,12 +436,15 @@ it back. Payments with no payee name at all
 
 The three-dot menu on any row offers:
 
-- **Duplicate** — makes a copy on today's date. Handy for an irregular payment
-  you make often.
-- **Archive** — hides it from lists but keeps it in your history and your
-  totals.
+- **Make a copy for today** — a new payment like this one, dated today. Handy
+  for an irregular payment you make often.
+- **Put away (not counted)** — hides it from lists and leaves it out of the
+  totals, without deleting it. **Bring back** undoes it.
 - **Delete** — removes it. The message that follows has **Undo** for a few
-  seconds, which puts it back exactly as it was.
+  seconds, which puts it back exactly as it was, breakdown and receipt too.
+
+Changing a payment's category asks whether it's **just this one** or every
+payment from that payee.
 
 **Clearing out a statement that went in wrong:** filter the Money list down to it
 (the account and the dates), then **⋮ → Delete these N**. It is only offered
@@ -454,18 +457,20 @@ bottom of Savings goals and of Bills & subscriptions → Set up by you lists the
 
 ## Making sense of the numbers
 
-### "Left until payday"
+### "Safe to spend until payday"
 
 For the month you're in, Home works out what you can spend before you're next
-paid:
+paid — shown as **Safe to spend until 28 Dec**:
 
 > what's in your current accounts now, less the bills, savings standing orders
 > and loan payments that go out of them before payday
 
 It counts from what is really in your account, not from what came in this
 month, so it doesn't sink below nothing in the days before your wage lands.
-Bills after payday are left for that pay to cover. If no wage is set up, it
-runs to the end of the month instead (**Left this month**).
+Bills after payday are left for that pay to cover. Payday comes from your
+wage — not from smaller regular money in like Child Benefit. If no wage is set
+up, it runs to the end of the month instead (**Safe to spend this month**). It
+only takes off regular bills you've set up; when there are none it says so.
 
 **Money in** says when your wage is due ("Wage due 28 Oct") rather than
 showing £0.00 before payday. Once it has arrived it shows what came in, and
@@ -474,7 +479,7 @@ any more still due.
 Earlier months show **Left over**: what came in, less what went out, was put
 aside and paid off loans.
 
-**Left over a month, on average** — the tile beside Owed — is that same
+**Usually left each month** — the tile beside Owed — is that same
 figure averaged over the last three full months that had pay in them, so
 months before your statements began don't drag it down. Until there's a full
 month to go on, the tile shows your take-home a month instead.
@@ -1720,8 +1725,8 @@ so a wrong guess costs nothing.
 
 ## Backups
 
-If there's money in the app, no backup in the last two weeks and automatic
-backups are off, Home shows **Back up your money** with **Back up now**, or
+If there's money in the app and no backup has been written in the last two
+weeks — even with automatic backup switched on — Home shows **Back up your money** with **Back up now**, or
 **Later** to put it off for a week. Putting the app on again? The welcome
 screen has **I have a backup — restore it**, so nothing needs setting up first.
 
@@ -1731,10 +1736,15 @@ screen has **I have a backup — restore it**, so nothing needs setting up first
   Google Drive, OneDrive or Dropbox installed, they appear in the chooser, which
   is how you get a cloud backup without the app ever holding your cloud
   password.
-- **Back up automatically** — once a day, keeping the most recent few. Choose
-  the folder once.
+- **Back up automatically** — once a day, keeping the most recent few. Turning
+  it on asks for a folder straight away; it shows when it last backed up, and
+  a notification says if it can't (the folder's gone, or no folder chosen).
+  Only its own automatic files are ever deleted to make room — never a backup
+  you saved by hand.
 - **Restore from a backup** — the app shows you what the file contains before
-  replacing anything.
+  replacing anything. A copy of what was there is kept first, so **Undo the
+  restore** puts it back. Receipt pictures and import history (which aren't in
+  backups) stay for payments that come back unchanged.
 
 A backup is a readable text file containing your whole financial history. Anyone
 who can open it can read your finances, so keep it somewhere private.
@@ -1747,10 +1757,19 @@ who can open it can read your finances, so keep it somewhere private.
 
 **Settings → Lock and security**
 
-1. Set a PIN first — it is the fallback when a fingerprint is not recognised.
+1. Set a PIN first — it is always there on the lock screen, for when a
+   fingerprint is not recognised. The phone's own unlock code doesn't open the
+   app.
 2. Then choose how to unlock: PIN, fingerprint or face, or fingerprint with a
    PIN fallback.
 3. Choose how long the app can sit in the background before it locks.
+
+Locking keeps your place: unlock and you're back where you were. While the lock
+is on, the recent-apps preview shows nothing of your money.
+
+The PIN can't be reset or read back — make sure you both know it. If it's
+forgotten, the only way in is to clear the app's storage in the phone's
+settings (which removes everything) and restore your latest backup.
 
 Your PIN is never stored. What is stored is a scrambled version of it that
 cannot practically be turned back into the PIN, held in encrypted storage

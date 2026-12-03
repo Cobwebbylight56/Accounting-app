@@ -124,7 +124,7 @@ fun RecurringScreen(
                     horizontalArrangement = androidx.compose.foundation.layout.Arrangement.End,
                 ) {
                     TextButton(onClick = viewModel::findBills) { Text("Find bills") }
-                    TextButton(onClick = viewModel::catchUpNow) { Text("Update now") }
+                    TextButton(onClick = viewModel::catchUpNow) { Text("Add any due") }
                 }
             } else TopAppBar(
                 title = { Text("Regular payments") },
@@ -135,7 +135,7 @@ fun RecurringScreen(
                 },
                 actions = {
                     TextButton(onClick = viewModel::findBills) { Text("Find bills") }
-                    TextButton(onClick = viewModel::catchUpNow) { Text("Update now") }
+                    TextButton(onClick = viewModel::catchUpNow) { Text("Add any due") }
                 },
             )
         },

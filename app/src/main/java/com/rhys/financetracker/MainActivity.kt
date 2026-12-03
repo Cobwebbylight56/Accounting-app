@@ -90,6 +90,12 @@ class MainActivity : FragmentActivity() {
             val settings by settingsRepository.settings
                 .collectAsState(initial = com.rhys.financetracker.data.prefs.AppSettings())
             val isLocked by appLockManager.isLocked.collectAsStateWithLifecycle()
+            val lockKnown by appLockManager.ready.collectAsStateWithLifecycle()
+            // With the lock on, the recent-apps preview shows nothing of the
+            // money; screenshots still work.
+            LaunchedEffect(settings.isLockEnabled) {
+                if (android.os.Build.VERSION.SDK_INT >= 33) setRecentsScreenshotEnabled(!settings.isLockEnabled)
+            }
             var introDone by rememberSaveable { mutableStateOf(!freshStart) }
             val reduceMotion = com.rhys.financetracker.ui.components.rememberReduceMotion()
             val introPlaying = !introDone && settings.showIntro && !reduceMotion
@@ -125,7 +131,9 @@ class MainActivity : FragmentActivity() {
                             modifier = Modifier.fillMaxSize(),
                             color = MaterialTheme.colorScheme.background,
                         ) {
-                            if (isLocked) {
+                            if (!lockKnown) {
+                                // A moment while it's known whether to lock.
+                            } else if (isLocked) {
                                 // Held back until the intro has played: the
                                 // fingerprint prompt is the system's own window
                                 // and would cover it. Nothing of the app's

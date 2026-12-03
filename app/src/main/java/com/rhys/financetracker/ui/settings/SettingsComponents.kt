@@ -16,6 +16,12 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.toggleableState
+import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.unit.dp
 
 /**
@@ -88,17 +94,22 @@ fun SettingsSwitch(
     icon: ImageVector? = null,
     enabled: Boolean = true,
 ) {
+    // One stop for TalkBack: the row says its name and whether it's on;
+    // the switch itself is only the picture of that.
     SettingsItem(
         title = title,
         subtitle = subtitle,
         icon = icon,
-        modifier = modifier,
+        modifier = modifier.semantics {
+            role = Role.Switch
+            toggleableState = ToggleableState(checked)
+        },
         enabled = enabled,
         onClick = { if (enabled) onCheckedChange(!checked) },
         trailing = {
             Switch(
                 checked = checked,
-                onCheckedChange = { if (enabled) onCheckedChange(it) },
+                onCheckedChange = null,
                 enabled = enabled,
             )
         },
@@ -112,7 +123,7 @@ fun SettingsGroupHeader(title: String, modifier: Modifier = Modifier) {
         text = title,
         style = MaterialTheme.typography.titleSmall,
         color = MaterialTheme.colorScheme.primary,
-        modifier = modifier.padding(start = 16.dp, end = 16.dp, top = 20.dp, bottom = 6.dp),
+        modifier = modifier.padding(start = 16.dp, end = 16.dp, top = 20.dp, bottom = 6.dp).semantics { heading() },
     )
 }
 

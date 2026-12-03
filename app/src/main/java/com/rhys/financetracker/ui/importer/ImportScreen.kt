@@ -1062,6 +1062,23 @@ private fun ReviewStep(state: ImportState, viewModel: ImportViewModel) {
                     }
                 }
             }
+            // Where it's all going, said first, with a way back if it's wrong.
+            state.chosenAccount?.let { account ->
+                item {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = "Going into " + listOfNotNull(account.personName?.substringBefore(' '), account.name).joinToString(" · "),
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.weight(1f),
+                        )
+                        TextButton(onClick = viewModel::goToMapping) { Text("Wrong account?") }
+                    }
+                }
+            }
             item { WrongAccountWarning(state = state, viewModel = viewModel) }
             if (state.canImportStatement) {
                 item {
@@ -1097,7 +1114,7 @@ private fun ReviewStep(state: ImportState, viewModel: ImportViewModel) {
             OutlinedButton(
                 onClick = viewModel::mapByHand,
                 modifier = Modifier.weight(1f),
-            ) { Text("Change") }
+            ) { Text("Set columns") }
             Button(
                 onClick = viewModel::applyImport,
                 modifier = Modifier.weight(1f),
@@ -1164,7 +1181,11 @@ private fun ReviewSummary(state: ImportState, viewModel: ImportViewModel) {
                 // row already held is neither, so a plain "will be added" over
                 // the whole selection promises more than the import does.
                 Text(
-                    text = "${state.additionCount} of ${state.candidates.size} rows will be added",
+                    text = if (state.additionCount == 0 && state.candidates.isNotEmpty() && state.candidates.all { it.isAlreadyPresent || !it.isImportable }) {
+                        "You've already brought this statement in — nothing new to add."
+                    } else {
+                        "${state.additionCount} of ${state.candidates.size} rows will be added"
+                    },
                     style = MaterialTheme.typography.titleSmall,
                 )
                 if (state.usingDetectedLayout) {
@@ -1592,9 +1613,9 @@ private fun DoneStep(
                 // without saying what, and the rows are already gone from view
                 // by this point.
                 Text(
-                    text = "${it.skipped} rows were left unticked on the review screen. " +
-                        "That is usually rows the balance check could not confirm — " +
-                        "import the statement again and tick any you want to keep.",
+                    text = "${it.skipped} you unticked on the review screen weren't added. " +
+                        "Import the statement again and tick any you want after all — " +
+                        "what's already in won't be added twice.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )

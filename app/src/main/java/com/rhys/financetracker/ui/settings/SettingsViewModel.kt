@@ -102,8 +102,12 @@ class SettingsViewModel @Inject constructor(
      * removed too, so nothing is left behind on disk.
      */
     fun setPin(pin: String) {
-        pinStore.setPin(pin)
-        message.value = "PIN saved"
+        // Hashing it takes a moment on purpose: off the screen's thread, so
+        // the app doesn't freeze while it does.
+        viewModelScope.launch {
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { pinStore.setPin(pin) }
+            message.value = "PIN saved"
+        }
     }
 
     fun clearPin() {

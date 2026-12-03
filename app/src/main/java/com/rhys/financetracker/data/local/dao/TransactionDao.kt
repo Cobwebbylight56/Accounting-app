@@ -929,7 +929,7 @@ interface TransactionDao {
     ): Flow<List<PayeeEntry>>
 
     /** Files several entries under one category at once, as the app's own choice. */
-    @Query("UPDATE transactions SET category_id = :categoryId, updated_at = :updatedAt WHERE id IN (:ids)")
+    @Query("UPDATE transactions SET category_id = :categoryId, category_by_user = 0, updated_at = :updatedAt WHERE id IN (:ids)")
     suspend fun setCategory(ids: List<Long>, categoryId: Long, updatedAt: Long)
 
     /** Files several entries under one category at once, as the user's choice. */

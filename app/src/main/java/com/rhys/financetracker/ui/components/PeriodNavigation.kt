@@ -1,5 +1,7 @@
 package com.rhys.financetracker.ui.components
 
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.fadeIn
@@ -97,7 +99,13 @@ fun PeriodBar(
                 },
                 label = "period",
             ) { (_, shown) ->
-                Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
+                // Said aloud when it changes, so stepping to another month is heard.
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    modifier = Modifier.fillMaxWidth().semantics(mergeDescendants = true) {
+                        liveRegion = androidx.compose.ui.semantics.LiveRegionMode.Polite
+                    },
+                ) {
                     Text(
                         text = shown,
                         style = MaterialTheme.typography.titleMedium,

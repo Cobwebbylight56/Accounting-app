@@ -7,9 +7,12 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Fingerprint
 import androidx.compose.material.icons.outlined.Lock
@@ -19,6 +22,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -27,6 +31,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -66,9 +73,13 @@ fun LockScreen(
     }
 
     Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+        // Scrolls, and stays above the keyboard, so Unlock can always be
+        // reached at the largest text size.
         Column(
             modifier = Modifier
                 .fillMaxSize()
+                .verticalScroll(androidx.compose.foundation.rememberScrollState())
+                .imePadding()
                 .padding(32.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center,
@@ -104,6 +115,10 @@ fun LockScreen(
                     MaterialTheme.colorScheme.onSurfaceVariant
                 },
                 textAlign = TextAlign.Center,
+                // A wrong PIN, or the wait after too many, is said aloud.
+                modifier = Modifier.semantics {
+                    liveRegion = if (state.isError) LiveRegionMode.Assertive else LiveRegionMode.Polite
+                },
             )
 
             Spacer(Modifier.height(28.dp))
@@ -125,9 +140,21 @@ fun LockScreen(
                         pin = ""
                     },
                     enabled = pin.length >= 4 && !state.isLockedOut,
-                    modifier = Modifier.fillMaxWidth().height(52.dp),
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
                 ) {
                     Text("Unlock")
+                }
+                var forgot by remember { mutableStateOf(false) }
+                TextButton(onClick = { forgot = !forgot }) { Text("Forgot the PIN?") }
+                if (forgot) {
+                    Text(
+                        "The PIN can't be reset or read back — that's what keeps it safe. If neither of you " +
+                            "knows it, the only way in is to clear the app's storage in the phone's settings, " +
+                            "which removes everything; restore your latest backup afterwards.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.Center,
+                    )
                 }
             }
 

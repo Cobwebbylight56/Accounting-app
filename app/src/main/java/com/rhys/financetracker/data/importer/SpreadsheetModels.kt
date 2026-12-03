@@ -234,14 +234,16 @@ data class ImportOutcome(
 
     fun summary(): String = buildString {
         append("$totalCreated ")
-        append(if (totalCreated == 1) "record" else "records")
+        // "Payments" when that's all it was, as it is for a statement.
+        val onlyPayments = totalCreated == transactionsCreated
+        append(if (onlyPayments) (if (totalCreated == 1) "payment" else "payments") else (if (totalCreated == 1) "item" else "items"))
         append(" added")
         if (transactionsUpdated > 0) {
-            append(", $transactionsUpdated updated")
+            append(" · $transactionsUpdated updated")
         }
         if (duplicatesSkipped > 0) {
-            append(", $duplicatesSkipped already had")
+            append(" · $duplicatesSkipped were already in")
         }
-        if (skipped > 0) append(", $skipped skipped")
+        if (skipped > 0) append(" · $skipped you unticked weren't added")
     }
 }

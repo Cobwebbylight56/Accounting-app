@@ -57,4 +57,11 @@ interface CategoryDao {
 
     @Query("DELETE FROM categories")
     suspend fun deleteAll()
+
+    /**
+     * A category about to go: its payments' "chosen by you" mark goes with
+     * it, so what the app files them under next isn't taken for your choice.
+     */
+    @Query("UPDATE transactions SET category_by_user = 0 WHERE category_id = :categoryId")
+    suspend fun forgetChoicesFor(categoryId: Long)
 }

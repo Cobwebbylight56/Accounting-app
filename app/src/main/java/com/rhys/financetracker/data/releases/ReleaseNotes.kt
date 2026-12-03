@@ -22,6 +22,23 @@ object ReleaseNotes {
     /** Every release, newest first. */
     val ALL: List<Release> = listOf(
         Release(
+            "2.12.0", LocalDate.of(2026, 12, 3), "The whole app checked over",
+            listOf(
+                "Statements always go into the account you chose for them — two of you each with a \"Current account\" no longer get mixed up — and the review says \"Going into Alex · Current account\" with a way back if it's wrong.",
+                "Reading statements: card refunds and payments to the card are money in, balance transfers are payments, December rows aren't put a year out, dates like \"1 Mar 2026\" are read, a £25,000 spreadsheet figure stays an amount, and card balances are what you owe.",
+                "Importing: new spending isn't skipped for matching an old transfer, shopping at Tesco isn't taken for paying a Tesco card, and setting the columns by hand still checks for what's already in.",
+                "Backups: restoring keeps a copy of what was there, with \"Undo the restore\"; receipts and import history stay where they still fit; a sub-category made after its group no longer stops a restore. Automatic backup asks for a folder when you turn it on, shows when it last ran, and tells you if it can't.",
+                "Regular payments: resuming one carries on from today instead of filling in every month it was paused; changing how often moves its next date; nothing is added twice overnight; an early or bigger Christmas wage isn't added again; deleting or archiving an account pauses its payments.",
+                "Live payments: an alert hours later only counts as the same payment if it's the same account or shop; a bank's balance only goes on an account it's sure of; \"American Golf\" isn't American Express; pending, on-hold and returned payments aren't added.",
+                "Home: \"Safe to spend until 28 Dec\" — what's in the bank less regular bills before payday, worked out from your wage, not Child Benefit — and \"Usually left each month\". Tiles grow with large text instead of cutting off balances.",
+                "Payments: Undo after deleting brings back the breakdown and receipt; \"Make a copy for today\" and \"Put away (not counted)\" say what they do; changing a category asks \"Just this one\" or all from that payee.",
+                "Savings goals: \"Take out\" works, and a goal on a saver no longer counts what's saved twice. Editing an archived account or category keeps it archived.",
+                "The app lock: fingerprint or face, with your PIN to fall back on — the phone's own unlock code no longer gets in. Locking keeps your place, and the recent-apps preview shows nothing while locked.",
+                "Ask Claude: leaving mid-answer keeps the answer, and errors are in plain words. Receipts without a readable date look back further for their payment.",
+                "Easier with TalkBack and large text: switches, tabs, dates and errors read properly; month changes are announced. The currency setting, which changed nothing, is gone.",
+            ),
+        ),
+        Release(
             "2.11.0", LocalDate.of(2026, 12, 2), "A careful look over the budget and your privacy",
             listOf(
                 "Tap a figure on the budget sheet to see the payments behind it — someone's own, or everyone's for the line — with a button to change their part or the line.",

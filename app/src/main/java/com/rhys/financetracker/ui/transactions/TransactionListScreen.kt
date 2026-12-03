@@ -543,12 +543,13 @@ private fun TransactionRow(
                 text = { Text("Edit") },
                 onClick = { onClick(); showMenu = false },
             )
+            // "Duplicate" read as "this is a duplicate": it makes a copy.
             DropdownMenuItem(
-                text = { Text("Duplicate") },
+                text = { Text("Make a copy for today") },
                 onClick = { onDuplicate(); showMenu = false },
             )
             DropdownMenuItem(
-                text = { Text(if (entry.isArchived) "Restore" else "Archive") },
+                text = { Text(if (entry.isArchived) "Bring back" else "Put away (not counted)") },
                 onClick = {
                     if (entry.isArchived) onUnarchive() else onArchive()
                     showMenu = false

@@ -113,7 +113,7 @@ class AskClaudeViewModel @Inject constructor(
     }
 
     fun ask(question: String) {
-        viewModelScope.launch { chat.ask(question) }
+        chat.send(question)
     }
 
     fun newChat() {

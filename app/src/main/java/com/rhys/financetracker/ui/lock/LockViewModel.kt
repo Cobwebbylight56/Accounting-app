@@ -36,11 +36,13 @@ class LockViewModel @Inject constructor(
         appLockManager.isLocked,
     ) { settings, currentStatus, isLocked ->
         LockState(
-            requiresPin = settings.requiresPin || !settings.allowsBiometric,
+            // The PIN is always there to fall back on: fingerprint or face
+            // can fail, and the phone's own unlock code no longer gets in.
+            requiresPin = true,
             allowsBiometric = settings.allowsBiometric,
             isUnlocked = !isLocked,
             statusMessage = currentStatus.message
-                ?: "Enter your PIN to see your finances",
+                ?: if (settings.allowsBiometric) "Use your fingerprint or face, or enter your PIN" else "Enter your PIN to see your finances",
             isError = currentStatus.isError,
             isLockedOut = currentStatus.isLockedOut,
         )

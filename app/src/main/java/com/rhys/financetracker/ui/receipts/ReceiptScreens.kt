@@ -128,6 +128,8 @@ data class ScanState(
     val shop: String = "",
     val amountText: String = "",
     val date: LocalDate = LocalDate.now(),
+    /** The date was read off the receipt or set by hand, rather than assumed to be today. */
+    val dateKnown: Boolean = false,
     val matches: List<TransactionEntity> = emptyList(),
     val accountId: Long? = null,
     val message: String? = null,
@@ -211,6 +213,7 @@ class ReceiptScanViewModel @Inject constructor(
                     shop = reading.shop.orEmpty(),
                     amountText = reading.totalMinor?.let(Money::formatPlain).orEmpty(),
                     date = reading.date ?: LocalDate.now(),
+                    dateKnown = reading.date != null,
                     accountId = cardAccount?.takeIf { id -> spending.any { a -> a.id == id } }
                         ?: settings.defaultAccountId?.takeIf { id -> spending.any { a -> a.id == id } }
                         ?: spending.firstOrNull { a -> a.holding == Holding.SPEND }?.id
@@ -234,18 +237,25 @@ class ReceiptScanViewModel @Inject constructor(
     }
 
     fun setDate(date: LocalDate) {
-        _state.update { it.copy(date = date) }
+        _state.update { it.copy(date = date, dateKnown = true) }
         refreshMatches()
     }
 
     fun setAccount(id: Long) = _state.update { it.copy(accountId = id) }
 
+    private var matching: kotlinx.coroutines.Job? = null
+
     private fun refreshMatches() {
         if (attachTo != Routes.NEW_ID) return
-        viewModelScope.launch {
+        // Only the latest amount's look-up counts: an older one finishing
+        // late would offer £1.00 payments under a typed £12.50.
+        matching?.cancel()
+        matching = viewModelScope.launch {
             val current = _state.value
             val amount = current.amountMinor
-            val matches = if (amount == null) emptyList() else receipts.paymentsFor(amount, current.date)
+            // A receipt with no date it could read searches the weeks before,
+            // not just around today.
+            val matches = if (amount == null) emptyList() else receipts.paymentsFor(amount, current.date.takeIf { current.dateKnown })
             _state.update { it.copy(matches = matches) }
         }
     }

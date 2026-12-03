@@ -177,9 +177,9 @@ enum class Frequency(
  * unconfirmed so the user can check the amount of a variable bill first.
  */
 enum class RecurrenceMode(val displayName: String) {
-    AUTO_POST("Post automatically"),
-    CONFIRM("Ask me to confirm"),
-    REMIND_ONLY("Remind me only"),
+    AUTO_POST("Add it for me"),
+    CONFIRM("Add it, and ask me to check it"),
+    REMIND_ONLY("Just remind me"),
 }
 
 /**

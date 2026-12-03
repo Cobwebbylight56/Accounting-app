@@ -2,6 +2,9 @@
 
 package com.rhys.financetracker.ui.dashboard
 
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -122,7 +125,13 @@ internal fun HomeHeader(
                 name = person?.name,
                 colorHex = person?.colorHex ?: "#93A7C1",
                 icon = if (person == null) Icons.Outlined.Groups else null,
-                modifier = Modifier.clickable(onClick = onAvatar),
+                size = 48.dp,
+                // Named, and big enough to tap: it chooses whose money is shown.
+                modifier = Modifier
+                    .clickable(role = androidx.compose.ui.semantics.Role.Button, onClick = onAvatar)
+                    .clearAndSetSemantics {
+                        contentDescription = (person?.name?.let { "Showing $it. " } ?: "Showing everyone. ") + "Choose whose money to show"
+                    },
             )
         }
         Spacer(Modifier.height(10.dp))
@@ -359,9 +368,9 @@ internal fun HomeTiles(state: DashboardState, onOpenAccounts: () -> Unit, onExpl
                         average?.perMonthMinor ?: monthly ?: summary.monthIncomeMinor,
                     ),
                     label = when {
-                        average != null -> "Left over a month, on average"
+                        average != null -> "Usually left each month"
                         monthly != null -> "Take-home a month"
-                        else -> "Money in this month"
+                        else -> "Money in that month"
                     },
                     bubble = colors.bubbleViolet,
                     height = SHORT_TILE,
@@ -391,14 +400,17 @@ private fun HomeTile(
     val onTile = FinanceTheme.colors.onTile
     com.rhys.financetracker.ui.components.BubbleSurface(
         bubble = bubble,
+        // At least this tall, and taller with large text rather than
+        // cutting the balance off.
         modifier = Modifier
             .fillMaxWidth()
-            .height(height),
+            .heightIn(min = height),
         onClick = onClick,
     ) {
         Column(
             modifier = Modifier
-                .fillMaxSize()
+                .fillMaxWidth()
+                .heightIn(min = height)
                 .padding(16.dp),
             verticalArrangement = Arrangement.SpaceBetween,
         ) {
@@ -415,20 +427,22 @@ private fun HomeTile(
             Column {
                 // Exact to the penny: a balance is the one figure people check
                 // against their banking app. Long ones step down a size to fit.
+                val bigText = androidx.compose.ui.platform.LocalDensity.current.fontScale > 1.15f
                 Text(
                     text = value,
-                    style = if (value.length > TILE_FULL_SIZE_CHARS) {
+                    style = if (value.length > TILE_FULL_SIZE_CHARS || bigText) {
                         MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
                     } else {
                         MaterialTheme.typography.titleLarge
                     },
                     color = onTile,
-                    maxLines = 1,
+                    // Wraps rather than showing part of the figure.
+                    maxLines = 2,
                 )
                 Text(
                     text = label,
                     style = MaterialTheme.typography.bodySmall,
-                    color = onTile.copy(alpha = 0.88f),
+                    color = onTile,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -498,13 +512,15 @@ internal fun MonthList(state: DashboardState) {
             // What's really there now, less what goes out before pay day.
             MonthRow(
                 Icons.Outlined.AccountBalance,
-                if (payday.payday != null) "Left until payday" else "Left this month",
-                "${Money.format(payday.availableMinor)} in your account" +
+                // "Safe to spend": what's there, less the bills set up to go
+                // before pay day — and says so when none are set up.
+                payday.payday?.let { "Safe to spend until ${DateUtils.formatShort(it)}" } ?: "Safe to spend this month",
+                "${Money.format(payday.availableMinor)} in the bank" +
                     if (payday.billsMinor > 0L) {
-                        ", less ${Money.format(payday.billsMinor)} of bills " +
+                        ", less ${Money.format(payday.billsMinor)} of regular bills " +
                             (payday.payday?.let { "before ${DateUtils.formatShort(it)}" } ?: "still to come")
                     } else {
-                        payday.payday?.let { ", payday ${DateUtils.formatShort(it)}" }.orEmpty()
+                        ". No regular bills set up, so none taken off"
                     },
                 payday.leftMinor,
                 colors.tileMist,
@@ -513,7 +529,7 @@ internal fun MonthList(state: DashboardState) {
             MonthRow(
                 Icons.Outlined.AccountBalance,
                 "Left over",
-                "What came in, less what went out",
+                "What came in, less what went out and what was put aside",
                 summary.monthNetMinor - summary.savingsNetMinor - summary.loanPaymentsMinor,
                 colors.tileMist,
             )

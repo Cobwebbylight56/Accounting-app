@@ -90,18 +90,19 @@ class Notifier @Inject constructor(
         )
     }
 
-    fun notifyLowBalance(accountName: String, balanceMinor: Long) {
+    fun notifyLowBalance(accountId: Long, accountName: String, balanceMinor: Long) {
         post(
-            id = Ids.LOW_BALANCE,
+            // One each, so a second account running low doesn't replace the first.
+            id = Ids.LOW_BALANCE * 1000 + (accountId % 1000).toInt(),
             channel = NotificationChannels.BALANCE,
             title = "$accountName is running low",
             text = "The balance is ${Money.format(balanceMinor)}",
         )
     }
 
-    fun notifyGoalProgress(goalName: String, percent: Int) {
+    fun notifyGoalProgress(goalId: Long, goalName: String, percent: Int) {
         post(
-            id = Ids.GOAL_PROGRESS,
+            id = Ids.GOAL_PROGRESS * 1000 + (goalId % 1000).toInt(),
             channel = NotificationChannels.GOALS,
             title = if (percent >= 100) "$goalName is complete" else "$goalName is $percent% there",
             text = if (percent >= 100) {

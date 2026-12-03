@@ -155,7 +155,8 @@ fun LivePaymentsScreen(
         )
         SettingsSwitch(
             title = "Add payments from bank alerts",
-            subtitle = "When your banking app tells you money went out or came in, it's added straight away",
+            subtitle = "When a banking app on this phone tells you money went out or came in, it's added straight away. " +
+                "Cards used on another phone come in with their statements.",
             icon = Icons.Outlined.Bolt,
             checked = settings.liveAlerts,
             onCheckedChange = viewModel::setEnabled,
@@ -170,7 +171,8 @@ fun LivePaymentsScreen(
                     Text("One more step", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
                     Text(
                         text = "Android needs to let the app see your alerts. Tap below, find Finance Tracker " +
-                            "and turn it on, then come back.",
+                            "and turn it on, then come back. Android warns that the app could read all your " +
+                            "notifications: it only reads banking and wallet apps, and sends nothing anywhere.",
                         style = MaterialTheme.typography.bodyMedium,
                     )
                     Button(

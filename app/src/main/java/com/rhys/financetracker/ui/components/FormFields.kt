@@ -15,6 +15,7 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowDropDown
@@ -45,6 +46,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.TextFieldValue
@@ -147,7 +151,10 @@ fun AmountField(
         prefix = { Text(if (negative) "−$currencySymbol" else currencySymbol) },
         trailingIcon = if (allowNegative) {
             {
-                TextButton(onClick = { onValueChange(AmountEntry.flipped(value)) }) {
+                TextButton(
+                    onClick = { onValueChange(AmountEntry.flipped(value)) },
+                    modifier = Modifier.semantics { contentDescription = if (negative) "Make it above nothing" else "Make it below nothing" },
+                ) {
                     Text("±", style = MaterialTheme.typography.titleMedium)
                 }
             }
@@ -198,8 +205,10 @@ fun DateField(
         },
         modifier = modifier
             .fillMaxWidth()
-            // The field itself is read-only, so the whole row is the target.
-            .clickable { showPicker = true },
+            // The field itself is read-only, so the whole row is the target —
+            // read as a button that says the date, not a disabled box.
+            .clickable(role = Role.Button, onClickLabel = "choose a date") { showPicker = true }
+            .semantics { contentDescription = "$label: ${date?.let { DateUtils.format(it) } ?: "not set"}" },
         enabled = false,
         colors = readOnlyFieldColors(),
     )
@@ -312,7 +321,8 @@ fun <T> SegmentedChoice(
                 onClick = { onSelect(option) },
                 shape = SegmentedButtonDefaults.itemShape(index = index, count = options.size),
             ) {
-                Text(optionLabel(option), maxLines = 1)
+                // Wraps rather than cutting words off at large text sizes.
+                Text(optionLabel(option), maxLines = 2, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
             }
         }
     }
@@ -365,10 +375,12 @@ fun ColorPicker(
         ) {
             items(colors) { hex ->
                 val color = colorFromHex(hex)
+                val chosen = hex.equals(selected, ignoreCase = true)
                 Surface(
                     modifier = Modifier
-                        .size(44.dp)
-                        .clickable { onSelect(hex) },
+                        .size(48.dp)
+                        .selectable(selected = chosen, role = Role.RadioButton) { onSelect(hex) }
+                        .semantics { contentDescription = "Colour ${colors.indexOf(hex) + 1} of ${colors.size}" },
                     shape = CircleShape,
                     color = color,
                 ) {

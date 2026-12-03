@@ -199,12 +199,22 @@ fun TransactionEditScreen(
             )
             if (state.movesOthers) {
                 val chosen = state.categories.firstOrNull { it.id == state.form.categoryId }?.name.orEmpty()
+                // A gift from Amazon isn't the household's Amazon shop: the
+                // choice of moving them all or only this one.
+                SegmentedChoice(
+                    options = listOf(false, true),
+                    selected = state.form.justThisOne,
+                    onSelect = { one -> viewModel.update { it.copy(justThisOne = one) } },
+                    optionLabel = { one ->
+                        if (one) "Just this one" else if (state.otherPayments > 0) "All ${state.otherPayments + 1} from ${state.payee}" else "All from ${state.payee}"
+                    },
+                )
                 Text(
-                    text = if (state.otherPayments > 0) {
-                        "Every payment to ${state.payee} goes under $chosen — the other " +
+                    text = when {
+                        state.form.justThisOne -> "Only this payment goes under $chosen."
+                        state.otherPayments > 0 -> "Every payment to ${state.payee} goes under $chosen — the other " +
                             "${state.otherPayments} move too, and new statements follow."
-                    } else {
-                        "Payments to ${state.payee} go under $chosen from now on."
+                        else -> "Payments to ${state.payee} go under $chosen from now on."
                     },
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.primary,

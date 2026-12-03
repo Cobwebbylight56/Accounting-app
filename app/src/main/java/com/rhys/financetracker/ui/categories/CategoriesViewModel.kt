@@ -98,8 +98,12 @@ class CategoryEditViewModel @Inject constructor(
             form = currentForm,
             // Only top-level categories of the same kind can be a parent, which
             // keeps the hierarchy one level deep and reports predictable.
-            possibleParents = categories.filter {
-                it.parentId == null && it.kind == currentForm.kind && it.id != categoryId
+            // A group with categories in it stays a group: put inside another,
+            // what's in it would vanish from the list.
+            possibleParents = if (categories.any { it.parentId == categoryId }) {
+                emptyList()
+            } else {
+                categories.filter { it.parentId == null && it.kind == currentForm.kind && it.id != categoryId }
             },
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), CategoryEditState())
@@ -131,7 +135,9 @@ class CategoryEditViewModel @Inject constructor(
     fun save() {
         viewModelScope.launch {
             val current = form.value
-            val entity = CategoryEntity(
+            // Editing keeps what the form doesn't show — archived, when made.
+            val stored = if (categoryId == Routes.NEW_ID) null else categoryRepository.get(categoryId)
+            val entity = (stored ?: CategoryEntity(name = current.name.trim(), kind = current.kind, colorHex = current.colorHex)).copy(
                 id = if (categoryId == Routes.NEW_ID) 0L else categoryId,
                 name = current.name.trim(),
                 kind = current.kind,

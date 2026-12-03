@@ -408,7 +408,7 @@ fun MonthTrend(
                                 // the order that keeps neighbours apart for colour-blind eyes.
                                 segments = if (point.isSplit) {
                                     listOf(
-                                        ChartEntry("Bank", point.bankMinor.toFloat(), colors.chartOut, Money.format(point.bankMinor)),
+                                        ChartEntry("From your account", point.bankMinor.toFloat(), colors.chartOut, Money.format(point.bankMinor)),
                                         ChartEntry("Subscriptions", point.subscriptionsMinor.toFloat(), colors.subscriptions, Money.format(point.subscriptionsMinor)),
                                         ChartEntry("Credit cards", point.cardMinor.toFloat(), colors.chartCard, Money.format(point.cardMinor)),
                                     ).filter { it.value > 0f }
@@ -439,7 +439,7 @@ fun MonthTrend(
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     ColorDot(colors.chartOut)
                     Spacer(Modifier.width(6.dp))
-                    Text(if (points.any { it.isSplit }) "Bank" else "Money out", style = MaterialTheme.typography.bodySmall)
+                    Text(if (points.any { it.isSplit }) "From your account" else "Money out", style = MaterialTheme.typography.bodySmall)
                 }
                 if (points.any { it.subscriptionsMinor > 0L }) {
                     Row(verticalAlignment = Alignment.CenterVertically) {

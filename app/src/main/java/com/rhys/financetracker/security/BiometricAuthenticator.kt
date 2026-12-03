@@ -9,16 +9,13 @@ import androidx.fragment.app.FragmentActivity
 /**
  * Thin wrapper over [BiometricPrompt].
  *
- * `BIOMETRIC_WEAK or DEVICE_CREDENTIAL` is requested so that fingerprint, face
- * unlock and the device PIN/pattern all work — face unlock is only available on
- * hardware that supports it, and this is how the platform reports that without
- * the app having to guess.
+ * Fingerprint or face only, with "Use PIN" to fall back to the app's own PIN.
+ * Not the phone's unlock code: anyone who knows it would get past the app's
+ * PIN, which is the point of having one.
  */
 object BiometricAuthenticator {
 
-    private const val ALLOWED_AUTHENTICATORS =
-        BiometricManager.Authenticators.BIOMETRIC_WEAK or
-            BiometricManager.Authenticators.DEVICE_CREDENTIAL
+    private const val ALLOWED_AUTHENTICATORS = BiometricManager.Authenticators.BIOMETRIC_WEAK
 
     /** Whether this device can prompt for a biometric or device credential now. */
     fun availability(activity: FragmentActivity): BiometricAvailability =
@@ -72,6 +69,7 @@ object BiometricAuthenticator {
             .setTitle(title)
             .setSubtitle(subtitle)
             .setAllowedAuthenticators(ALLOWED_AUTHENTICATORS)
+            .setNegativeButtonText("Use PIN")
             .build()
 
         runCatching { prompt.authenticate(info) }

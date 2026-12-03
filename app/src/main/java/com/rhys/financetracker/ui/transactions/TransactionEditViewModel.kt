@@ -311,7 +311,7 @@ class TransactionEditViewModel @Inject constructor(
                         if (entity.type == TransactionType.EXPENSE) splitRepository.reconcile(transactionId) else splitRepository.clear(transactionId)
                     }
                     val categoryId = current.categoryId
-                    if (categoryId != null && movesOthers(current, original.value)) {
+                    if (categoryId != null && !current.justThisOne && movesOthers(current, original.value)) {
                         payeeRepository.fileEveryPaymentLike(entity.description, entity.type, categoryId, entity.id)
                     }
                     saved.value = true
@@ -379,6 +379,8 @@ private data class Extras(
 
 /** The editable state of the form. */
 data class TransactionForm(
+    /** A new category for this payment only, not every payment to the same payee. */
+    val justThisOne: Boolean = false,
     val description: String = "",
     val amountText: String = "",
     val type: TransactionType = TransactionType.EXPENSE,

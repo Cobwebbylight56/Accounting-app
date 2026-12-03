@@ -197,7 +197,14 @@ class TransactionListViewModel @Inject constructor(
 
     fun unarchive(id: Long) = runAction { transactionRepository.setArchived(id, archived = false) }
 
-    fun duplicate(id: Long) = runAction { transactionRepository.duplicate(id) }
+    fun duplicate(id: Long) {
+        viewModelScope.launch {
+            message.value = when (val made = transactionRepository.duplicate(id)) {
+                is com.rhys.financetracker.core.result.AppResult.Success -> "Copy added for today"
+                is com.rhys.financetracker.core.result.AppResult.Failure -> made.message
+            }
+        }
+    }
 
     fun confirm(id: Long) = runAction { transactionRepository.confirm(id) }
 

@@ -29,6 +29,7 @@ import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.sync.Mutex
@@ -101,6 +102,17 @@ class ClaudeChat internal constructor(
         _turns.value = emptyList()
     }
 
+    /**
+     * Asks [question] in the chat's own time, not the screen's: leaving Ask
+     * Claude mid-answer doesn't throw away a reply already paid for — it's
+     * there when you come back.
+     */
+    fun send(question: String) {
+        scope.launch { ask(question) }
+    }
+
+    private val scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + Dispatchers.IO)
+
     /** Asks [question] and adds Claude's answer, or what went wrong, to [turns]. */
     suspend fun ask(question: String) = lock.withLock {
         val text = question.trim()
@@ -109,6 +121,8 @@ class ClaudeChat internal constructor(
         _working.value = "Thinking…"
         val reply = try {
             withContext(Dispatchers.IO) { answer(text) }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
         } catch (e: Exception) {
             ChatTurn(nextId++, fromYou = false, text = explain(e), isError = true)
         } finally {
@@ -184,8 +198,11 @@ class ClaudeChat internal constructor(
                 said.isEmpty() -> "Claude didn't say anything. Try asking again."
                 else -> said
             }
-            // A reply stopped half way through its look-ups can't be carried on from.
-            if (stop != StopReason.TOOL_USE) history += added
+            // A reply stopped half way through its look-ups can't be carried
+            // on from — nor one cut short in the middle of asking for one,
+            // which would leave a question with no answer in the history.
+            val cutMidLookUp = stop == StopReason.MAX_TOKENS && response.content().any { it.toolUse().isPresent }
+            if (stop != StopReason.TOOL_USE && !cutMidLookUp) history += added
             return ChatTurn(nextId++, fromYou = false, text = text, costDollars = chosen.costOf(usage))
         }
     }
@@ -241,13 +258,19 @@ class ClaudeChat internal constructor(
             if (e.message.orEmpty().contains("credit", ignoreCase = true)) {
                 "Your Anthropic account has run out of credit. Add some at platform.claude.com, under Billing."
             } else {
-                "Claude couldn't take that question: ${e.message}"
+                "Claude couldn't take that question: ${plainly(e.message)}"
             }
+        is com.anthropic.errors.NotFoundException -> "That Claude model isn't available. Choose another in Ask Claude's settings."
         is InternalServerException -> "Claude is busy right now. Try again in a moment."
-        is AnthropicServiceException -> "Claude couldn't answer (${e.statusCode()}): ${e.message}"
+        is AnthropicServiceException -> "Claude couldn't answer: ${plainly(e.message)}"
         is AnthropicIoException -> "Couldn't reach Claude. Check your internet connection and try again."
         else -> "Something went wrong asking Claude: ${e.message ?: e.javaClass.simpleName}"
     }
+
+    /** The error's own sentence from the reply, not the whole of it: "400: {"type":"error",…}". */
+    private fun plainly(message: String?): String =
+        Regex(""""message"\s*:\s*"((?:[^"\\]|\\.)*)"""").find(message.orEmpty())?.groupValues?.get(1)
+            ?: message.orEmpty().substringAfter(": ").ifBlank { "something went wrong" }
 
     private companion object {
         /** Room for Claude's thinking as well as its answer. */

@@ -104,17 +104,30 @@ class ReminderWorker @AssistedInject constructor(
             }
         }
 
+        // What's been said already, so each is said once, not every day.
+        val said = applicationContext.getSharedPreferences(SAID, Context.MODE_PRIVATE)
+
         if (settings.notifyLowBalance) {
-            accountRepository.observeLowBalance().first().forEach { account ->
-                notifier.notifyLowBalance(account.account.name, account.balanceMinor)
+            val low = accountRepository.observeLowBalance().first()
+            val lowIds = low.map { it.account.id }.toSet()
+            low.filterNot { said.getBoolean("low:${it.account.id}", false) }.forEach { account ->
+                notifier.notifyLowBalance(account.account.id, account.account.name, account.balanceMinor)
+                said.edit().putBoolean("low:${account.account.id}", true).apply()
             }
+            // Back above its line: it can be said again next time it drops.
+            said.all.keys.filter { it.startsWith("low:") && it.removePrefix("low:").toLongOrNull() !in lowIds }
+                .forEach { said.edit().remove(it).apply() }
         }
 
         if (settings.notifyGoals) {
-            savingsRepository.observeWithProgress().first()
-                // Only worth mentioning at a milestone, not every single day.
-                .filter { it.percentComplete in MILESTONES }
-                .forEach { notifier.notifyGoalProgress(it.goal.name, it.percentComplete) }
+            savingsRepository.observeWithProgress().first().forEach { goal ->
+                // The highest milestone reached, once each: 25, 50, 75, done.
+                val reached = MILESTONES.filter { goal.percentComplete >= it }.maxOrNull() ?: return@forEach
+                val key = "goal:${goal.goal.id}"
+                if (said.getInt(key, 0) >= reached) return@forEach
+                notifier.notifyGoalProgress(goal.goal.id, goal.goal.name, reached)
+                said.edit().putInt(key, reached).apply()
+            }
         }
 
         return Result.success()
@@ -125,6 +138,7 @@ class ReminderWorker @AssistedInject constructor(
         const val DEFAULT_REMINDER_DAYS = 3
         const val LOOK_AHEAD_DAYS = 7L
         private val MILESTONES = setOf(25, 50, 75, 100)
+        private const val SAID = "reminders-said"
     }
 }
 
