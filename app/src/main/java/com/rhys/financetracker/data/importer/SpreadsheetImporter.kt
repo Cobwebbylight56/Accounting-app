@@ -504,6 +504,15 @@ class SpreadsheetImporter @Inject constructor(
             .map { it.name.lowercase() }
             .toSet()
 
+        // Moves whose own statement row is already in (matched above by its
+        // fingerprint or as a correction) are spoken for, not free to claim.
+        candidates.filter { it.isAlreadyPresent || it.corrects != null }.forEach { done ->
+            val doneDate = done.dateIso?.let(DateUtils::parseIsoOrNull) ?: return@forEach
+            held.firstOrNull { it.amountMinor == done.amountMinor && it.date == doneDate &&
+                TransactionFingerprint.normaliseDescription(it.description) == TransactionFingerprint.normaliseDescription(done.name) }
+                ?.let { held.remove(it) }
+        }
+
         return candidates.map { candidate ->
             if (!candidate.isImportable || candidate.target != ImportTarget.TRANSACTION ||
                 candidate.isAlreadyPresent || candidate.corrects != null
@@ -513,10 +522,14 @@ class SpreadsheetImporter @Inject constructor(
             val date = candidate.dateIso?.let(DateUtils::parseIsoOrNull) ?: return@map candidate
             val out = (candidate.transactionType ?: TransactionType.EXPENSE) == TransactionType.EXPENSE
 
+            // A move already held for this row: same amount, near the day,
+            // the right way — and worded like it, so a £50 cash withdrawal
+            // isn't taken for the £50 to the saver two days before.
             val existing = held.firstOrNull { transfer ->
                 transfer.amountMinor == candidate.amountMinor &&
                     kotlin.math.abs(transfer.date.toEpochDay() - date.toEpochDay()) <= TRANSFER_MARGIN_DAYS &&
-                    if (out) transfer.accountId == accountId else transfer.transferAccountId == accountId
+                    (if (out) transfer.accountId == accountId else transfer.transferAccountId == accountId) &&
+                    looksLikeTheMove(candidate.name, transfer.description, names[if (out) transfer.transferAccountId else transfer.accountId])
             }
             if (existing != null) {
                 held.remove(existing)
@@ -1099,10 +1112,46 @@ class SpreadsheetImporter @Inject constructor(
     }
 
     /** Reads the date formats a UK spreadsheet is likely to contain. */
+    /**
+     * Whether a statement row reads like the move already held: they share
+     * a word, it names the other account, or it's worded as a move.
+     */
+    private fun looksLikeTheMove(row: String, held: String, otherAccount: String?): Boolean {
+        fun words(text: String?) = text.orEmpty().lowercase().split(Regex("[^a-z0-9]+")).filter { it.length >= 3 }.toSet()
+        val rowWords = words(row)
+        if (rowWords.intersect(words(held)).isNotEmpty()) return true
+        if (rowWords.intersect(words(otherAccount) - setOf("account", "the", "bank")).isNotEmpty()) return true
+        return rowWords.any { it in MOVE_WORDS }
+    }
+
+    private val MOVE_WORDS = setOf("tfr", "transfer", "trf", "sto", "standing", "saver", "savings", "save", "isa", "pot", "moved", "internet")
+
+    private val NAMED_DAY_MONTH = Regex("""(?i)(\d{1,2})(?:st|nd|rd|th)?[\s\-/.]+([a-z]{3,9})[\s\-/.,]+(\d{2,4})""")
+    private val NAMED_MONTH_DAY = Regex("""(?i)([a-z]{3,9})[\s\-/.]+(\d{1,2})(?:st|nd|rd|th)?[\s\-/.,]+(\d{2,4})""")
+    private val MONTH_WORDS = listOf("jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec")
+
+    private fun namedDate(day: String, month: String, year: String): LocalDate? {
+        val m = MONTH_WORDS.indexOf(month.lowercase().take(3)).takeIf { it >= 0 } ?: return null
+        val y = year.toInt().let { if (it < 100) 2000 + it else it }
+        return runCatching { LocalDate.of(y, m + 1, day.toInt()) }.getOrNull()
+    }
+
     internal fun parseDate(raw: String): LocalDate? {
-        val text = raw.trim()
-        if (text.isBlank()) return null
+        val whole = raw.trim()
+        if (whole.isBlank()) return null
+        DateUtils.parseIsoOrNull(whole)?.let { return it }
+        // A date with a time on it — "2026-03-01 10:15:22", "01/03/2026 09:00".
+        val text = whole.substringBefore('T').substringBefore(' ').takeIf { it.isNotBlank() && whole.contains(Regex("""\d:\d""")) } ?: whole
         DateUtils.parseIsoOrNull(text)?.let { return it }
+        // An Excel day number left as a number: 45000 or 45000.5.
+        text.toDoubleOrNull()?.takeIf { it in 20_000.0..80_000.0 }?.let { return LocalDate.of(1899, 12, 30).plusDays(it.toLong()) }
+        // Months in words: "01 Mar 2026", "1-Mar-26", "March 1, 2026".
+        NAMED_DAY_MONTH.matchEntire(text)?.let { m ->
+            return namedDate(m.groupValues[1], m.groupValues[2], m.groupValues[3])
+        }
+        NAMED_MONTH_DAY.matchEntire(text)?.let { m ->
+            return namedDate(m.groupValues[2], m.groupValues[1], m.groupValues[3])
+        }
 
         val parts = text.split('/', '-', '.')
         if (parts.size != 3) return null

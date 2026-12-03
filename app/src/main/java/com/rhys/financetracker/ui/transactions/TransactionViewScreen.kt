@@ -270,7 +270,11 @@ fun TransactionViewScreen(
                 )
             }
 
-            if (entry.type == TransactionType.EXPENSE) {
+            // Money moved to savings isn't spending to break down; one
+            // already broken down can still be changed or undone.
+            if (entry.type == TransactionType.EXPENSE &&
+                (parts.isNotEmpty() || details.categoryKind != com.rhys.financetracker.domain.model.CategoryKind.SAVING)
+            ) {
                 if (parts.isNotEmpty()) {
                     Card(Modifier.fillMaxWidth()) {
                         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {

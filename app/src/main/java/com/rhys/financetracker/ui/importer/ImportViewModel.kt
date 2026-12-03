@@ -354,8 +354,6 @@ class ImportViewModel @Inject constructor(
         }
         viewModelScope.launch {
             _state.value = current.copy(isBusy = true)
-            // Next time a statement with these numbers goes here by itself.
-            if (account != null) settingsRepository.rememberStatementAccount(current.statementIds, account.id)
             _ownTargets.value = account?.let { importer.ownAccountTargets(it.id) }.orEmpty()
             val read = importer.buildCandidatesWithDuplicates(sheet, mapping)
             // On a set-aside account every movement is money moved to or from
@@ -581,7 +579,37 @@ class ImportViewModel @Inject constructor(
         _state.value = _state.value.copy(step = ImportStep.REVIEW)
     }
 
+    /**
+     * "Check N rows" under columns set by hand. A bank statement still goes
+     * into the account chosen for it, checked for what's already in — never
+     * the first account in the app with nothing to undo.
+     */
+    fun checkRows() {
+        val current = _state.value
+        val sheet = current.sheet
+        val mapping = current.mapping
+        if (current.detectedStatement == null || sheet == null || mapping == null) {
+            goToReview()
+            return
+        }
+        val account = current.chosenAccount
+        if (account == null) {
+            _state.value = current.copy(error = "Choose which account this statement is for first, at the top, then check the rows.")
+            return
+        }
+        viewModelScope.launch {
+            _state.value = current.copy(isBusy = true)
+            val read = importer.buildCandidatesWithDuplicates(
+                sheet,
+                mapping.copy(defaultAccountId = account.id, defaultAccountName = account.name),
+            )
+            _state.value = _state.value.copy(isBusy = false, candidates = read, step = ImportStep.REVIEW)
+        }
+    }
+
     fun goToMapping() {
+        // Never in the middle of writing: the rows half-saved would be read again.
+        if (_state.value.isBusy) return
         _state.value = _state.value.copy(step = ImportStep.MAP, usingDetectedLayout = false)
         // Rebuild from the hand-made mapping, discarding any auto-detected set.
         refreshCandidates(_state.value)
@@ -598,6 +626,11 @@ class ImportViewModel @Inject constructor(
                     val before = account?.let { accountRepository.get(it.id) }
                     // A statement brings the account's balance up to date
                     // with the bank's own figure, and shows its bills.
+                    // Next time a statement with these numbers goes here by
+                    // itself — remembered once it's really in, not on reading.
+                    if (account != null && current.canImportStatement) {
+                        settingsRepository.rememberStatementAccount(current.statementIds, account.id)
+                    }
                     val balanceNote = if (account != null && current.canImportStatement) {
                         val check = current.check
                         accountRepository.updateFromStatement(

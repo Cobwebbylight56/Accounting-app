@@ -722,6 +722,22 @@ interface TransactionDao {
         around: LocalDate,
     ): Long?
 
+    /**
+     * Money in on [accountId] between two days, not tied to a schedule, of
+     * roughly [amountMinor] (half to double) — a wage that came early or for
+     * a different amount, like Christmas pay. The nearest to [around].
+     */
+    @Query(
+        """
+        SELECT id FROM transactions
+        WHERE recurring_rule_id IS NULL AND is_archived = 0 AND date BETWEEN :from AND :until
+          AND amount_minor * 2 >= :amountMinor AND amount_minor <= :amountMinor * 2
+          AND ((account_id = :accountId AND type = 'INCOME') OR (transfer_account_id = :accountId AND type = 'TRANSFER'))
+        ORDER BY ABS(julianday(date) - julianday(:around)) LIMIT 1
+        """,
+    )
+    suspend fun findUnscheduledIncomeNear(accountId: Long, amountMinor: Long, from: LocalDate, until: LocalDate, around: LocalDate): Long?
+
     /** A payment the schedule has already added near this date. */
     @Query(
         "SELECT id FROM transactions WHERE recurring_rule_id IS NOT NULL AND $SAME_MONEY " +
@@ -1148,7 +1164,7 @@ interface TransactionDao {
      */
     @Query(
         """
-        SELECT id, import_hash, type, account_id, created_at FROM transactions
+        SELECT id, import_hash, type, account_id, created_at, description FROM transactions
         WHERE source = 'LIVE' AND is_archived = 0 AND import_hash IS NOT NULL
           AND amount_minor = :amountMinor AND created_at >= :since
         ORDER BY created_at DESC

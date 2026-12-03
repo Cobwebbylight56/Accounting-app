@@ -125,7 +125,7 @@ class StatementRepairRepository @Inject constructor(
         if (rows.size < 2) return 0
         val own = accountDao.getAllActive().filter { it.holding != Holding.OWED }.map { it.id }.toSet()
         val doubled = LiveTwins.doubled(
-            rows.map { LiveTwins.Row(it.id, it.importHash.orEmpty(), it.type, it.accountId, it.createdAt, it.amountMinor) },
+            rows.map { LiveTwins.Row(it.id, it.importHash.orEmpty(), it.type, it.accountId, it.createdAt, it.amountMinor, it.description) },
             own,
         )
         if (doubled.isEmpty()) return 0

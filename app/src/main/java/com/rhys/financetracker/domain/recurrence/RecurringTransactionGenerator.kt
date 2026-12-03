@@ -113,7 +113,19 @@ class RecurringTransactionGenerator @Inject constructor(
             from = date.minusDays(SAME_PAYMENT_DAYS),
             until = date.plusDays(SAME_PAYMENT_DAYS),
             around = date,
-        )
+        ) ?: if (rule.type == TransactionType.INCOME) {
+            // Pay comes early before a weekend or Christmas, and isn't always
+            // the same: the wage already in, not a second one beside it.
+            transactionDao.findUnscheduledIncomeNear(
+                accountId = rule.accountId,
+                amountMinor = rule.amountMinor,
+                from = date.minusDays(EARLY_PAY_DAYS),
+                until = date.plusDays(SAME_PAYMENT_DAYS),
+                around = date,
+            )
+        } else {
+            null
+        }
 
     /**
      * Where the cursor should sit once [lastGenerated] has been posted.
@@ -145,6 +157,9 @@ class RecurringTransactionGenerator @Inject constructor(
 
 /** How far either side of its day a payment can land: weekends, bank holidays. */
 private const val SAME_PAYMENT_DAYS = 4L
+
+/** How early pay can come: before a long weekend, or Christmas. */
+private const val EARLY_PAY_DAYS = 12L
 
 /** What one generation run did, shown in the "what's new" banner and the logs. */
 data class GenerationSummary(

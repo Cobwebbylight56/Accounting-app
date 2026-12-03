@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -133,7 +134,7 @@ fun ImportScreen(
     // back to the columns — rather than throwing the whole import away.
     BackHandler(
         enabled = state.step == ImportStep.REVIEW && state.whatWasRead == null,
-        onBack = viewModel::goToMapping,
+        onBack = { if (!state.isBusy) viewModel.goToMapping() },
     )
 
     // Several can be picked at once — a year of monthly statements — and
@@ -922,8 +923,8 @@ private fun MappingStep(state: ImportState, viewModel: ImportViewModel) {
 
         item {
             Button(
-                onClick = viewModel::goToReview,
-                modifier = Modifier.fillMaxWidth().height(52.dp),
+                onClick = viewModel::checkRows,
+                modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
                 enabled = state.candidates.isNotEmpty(),
             ) {
                 Text("Check ${state.candidates.size} rows")

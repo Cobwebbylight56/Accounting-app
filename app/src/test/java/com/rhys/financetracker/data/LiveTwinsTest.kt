@@ -109,4 +109,16 @@ class LiveTwinsTest {
         )
         assertEquals(emptyList<LiveTwins.Doubled>(), LiveTwins.doubled(rows, own = setOf(1, 2)))
     }
+
+    @Test
+    fun `a wallet tap and a bank alert for the same amount are only one payment when they agree`() {
+        val now = 10_000_000L
+        val pret = LiveTwins.Row(1, "live:com.google.android.apps.walletnfcrel:${now - 4 * 60 * 60 * 1000L}:450:EXPENSE", EXPENSE, 2, now - 4 * 60 * 60 * 1000L, 450, "Pret A Manger")
+        // Boots from the current account, hours later: not the Pret tap.
+        assertNull(LiveTwins.sameAs("co.uk.Nationwide.Mobile", EXPENSE, now, listOf(pret), accountId = 1, payee = "BOOTS"))
+        // The bank naming the same shop is the same payment, whichever account the tap was put on.
+        assertEquals(1L, LiveTwins.sameAs("co.uk.Nationwide.Mobile", EXPENSE, now, listOf(pret), accountId = 1, payee = "PRET A MANGER")?.id)
+        // Or on the same account.
+        assertEquals(1L, LiveTwins.sameAs("co.uk.Nationwide.Mobile", EXPENSE, now, listOf(pret), accountId = 2, payee = null)?.id)
+    }
 }

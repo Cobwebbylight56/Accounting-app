@@ -289,6 +289,7 @@ data class LivePayment(
     @ColumnInfo(name = "type") val type: TransactionType,
     @ColumnInfo(name = "account_id") val accountId: Long,
     @ColumnInfo(name = "created_at") val createdAt: Long,
+    @ColumnInfo(name = "description") val description: String = "",
 )
 
 data class AccountOption(

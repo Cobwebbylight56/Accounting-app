@@ -99,4 +99,13 @@ class MoneyTest {
         assertEquals("-£0", Money.formatCompact(-50L))
         assertEquals("-£1.2k", Money.formatCompact(-123_456L))
     }
+
+    @Test
+    fun `money out the way banks write it`() {
+        assertEquals(-1_230L, Money.parseOrNull("12.30 DR"))
+        assertEquals(-1_230L, Money.parseOrNull("12.30-"))
+        assertEquals(-1_230L, Money.parseOrNull("\u221212.30"))
+        assertEquals(1_230L, Money.parseOrNull("12.30 CR"))
+        assertEquals(1_230L, Money.parseOrNull("12.30"))
+    }
 }

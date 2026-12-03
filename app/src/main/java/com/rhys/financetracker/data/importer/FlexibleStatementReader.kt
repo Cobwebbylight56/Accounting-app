@@ -152,7 +152,9 @@ object FlexibleStatementReader {
 
     private fun resolve(day: Int, month: Int, explicit: Int?, year: Int?, today: LocalDate): LocalDate? {
         if (explicit != null) return dateOf(explicit, month, day)
-        if (year != null) return dateOf(year, month, day)
+        // The statement's year, unless that puts the row in the future: a
+        // December row on a statement running into January is last year's.
+        if (year != null) return dateOf(year, month, day)?.let { if (it.isAfter(today.plusDays(1))) it.minusYears(1) else it }
         // No year anywhere: the latest one that isn't in the future.
         val monthDay = runCatching { MonthDay.of(month, day) }.getOrNull() ?: return null
         val thisYear = monthDay.atYear(today.year)

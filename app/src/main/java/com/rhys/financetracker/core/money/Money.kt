@@ -88,6 +88,21 @@ object Money {
             text = text.substring(1, text.length - 1)
         }
 
+        // How banks write money out: "12.30 DR", "12.30-", or a typographic
+        // minus "−12.30". "CR" is money in, the plain way round.
+        text = text.replace('\u2212', '-').trim()
+        val upper = text.uppercase()
+        if (upper.endsWith("DR")) {
+            negative = !negative
+            text = text.dropLast(2).trim()
+        } else if (upper.endsWith("CR")) {
+            text = text.dropLast(2).trim()
+        }
+        if (text.endsWith("-") && !text.startsWith("-")) {
+            negative = !negative
+            text = text.dropLast(1).trim()
+        }
+
         // Strip currency symbols, spaces and non-breaking spaces.
         text = text.filter { it.isDigit() || it == '.' || it == ',' || it == '-' || it == '+' }
         if (text.startsWith("-")) {

@@ -109,4 +109,31 @@ class CardStatementTest {
         assertNull(PdfStatementParser.inferYear(listOf("27 Jan EBAY on 26 Jan 130.89"), thisYear = 2026))
         assertEquals(2025, PdfStatementParser.inferYear(listOf("Statement date 3 March 25"), thisYear = 2026))
     }
+
+    @Test
+    fun `a payment due next year doesn't make December's rows next year's`() {
+        val text = listOf(
+            "Statement date 22 December 2024",
+            "Payment due 18 January 2025",
+            "15 Dec TESCO STORES 12.50",
+        )
+        assertEquals(2024, PdfStatementParser.inferYear(text, thisYear = 2026))
+    }
+
+    @Test
+    fun `a balance transfer is money moving, not the balance`() {
+        val text = listOf(
+            "Credit card statement",
+            "Statement date 22 January 2026",
+            "Previous balance 0.00",
+            "03 Jan TESCO STORES 20.00",
+            "12 Jan BALANCE TRANSFER 2,500.00",
+            "13 Jan Balance transfer fee 75.00",
+            "20 Jan AMAZON 10.00",
+        )
+        val rows = PdfStatementParser.parse(text)
+        assertEquals(4, rows.size)
+        assertEquals(250_000L, rows.single { it.description == "BALANCE TRANSFER" }.moneyOutMinor)
+        assertEquals(7_500L, rows.single { it.description == "Balance transfer fee" }.moneyOutMinor)
+    }
 }

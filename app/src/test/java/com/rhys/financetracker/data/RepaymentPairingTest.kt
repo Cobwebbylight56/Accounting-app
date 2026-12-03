@@ -157,4 +157,17 @@ class RepaymentPairingTest {
         ) { _, _ -> true }
         assertTrue(named.isEmpty())
     }
+
+    @Test
+    fun `shopping at a shop that also has a card isn't paying the card`() {
+        val tescoCard = RepaymentPairing.Owed(40, "Tesco Credit Card", LocalDate.of(2026, 1, 1))
+        val named = RepaymentPairing.namedRepayments(
+            listOf(tescoCard),
+            listOf(
+                entry(30, nationwide, TransactionType.EXPENSE, 4_210, 9, "TESCO STORES 3294"),
+                entry(31, nationwide, TransactionType.EXPENSE, 20_000, 10, "TESCO BANK CARD PAYMENT"),
+            ),
+        ) { _, _ -> true }
+        assertEquals(listOf(RepaymentPairing.Paired(31, 40)), named)
+    }
 }

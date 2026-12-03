@@ -305,8 +305,11 @@ class TransactionEditViewModel @Inject constructor(
 
             when (val result = transactionRepository.save(entity)) {
                 is AppResult.Success -> {
-                    // A split payment's parts follow a new amount.
-                    if (transactionId != Routes.NEW_ID) splitRepository.reconcile(transactionId)
+                    // A split payment's parts follow a new amount; turned into
+                    // money in or a move, it isn't spending to break down.
+                    if (transactionId != Routes.NEW_ID) {
+                        if (entity.type == TransactionType.EXPENSE) splitRepository.reconcile(transactionId) else splitRepository.clear(transactionId)
+                    }
                     val categoryId = current.categoryId
                     if (categoryId != null && movesOthers(current, original.value)) {
                         payeeRepository.fileEveryPaymentLike(entity.description, entity.type, categoryId, entity.id)

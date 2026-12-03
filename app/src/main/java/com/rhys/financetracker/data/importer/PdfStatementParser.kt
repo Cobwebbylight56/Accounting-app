@@ -190,7 +190,7 @@ object PdfStatementParser {
             // statement whose columns are not padded out gives no useful
             // position, and reading this as a payment invents an entry the
             // size of the entire balance.
-            if (line.figures.size == 1 && BALANCE_LINE.containsMatchIn(line.description)) {
+            if (line.figures.size == 1 && isBalanceLine(line.description)) {
                 // The opening balance printed under the rows it came before —
                 // Capital One puts "Previous Balance 0.00" at the foot. It is
                 // not the balance after them, and taking it as that would
@@ -342,7 +342,9 @@ object PdfStatementParser {
         val said = (if (card) cardDirectionFromWording(line.description) else null)
             ?: directionFromWording(line.description)
         val outward = when {
-            figure.minor < 0L -> true
+            // A minus on a card statement is a credit — a refund or a payment
+            // to the card — not spending.
+            figure.minor < 0L -> !card
             line.marker != null -> line.marker !in CREDIT_MARKERS
             directions.proven && directions.out != null && near(figure.endsAt, directions.out) ->
                 true
@@ -552,7 +554,7 @@ object PdfStatementParser {
      * is something a letter or a payslip does not have.
      */
     private fun saysItIsAStatement(lines: List<String>): Boolean =
-        lines.any { BALANCE_LINE.containsMatchIn(it) && trailingFigures(it).isNotEmpty() } ||
+        lines.any { isBalanceLine(it) && trailingFigures(it).isNotEmpty() } ||
             lines.any { line ->
                 val text = line.lowercase()
                 text.contains("date") && STATEMENT_HEADINGS.any { text.contains(it) }
@@ -616,7 +618,7 @@ object PdfStatementParser {
                     // as the previous one — Capital One's does. The balance
                     // the rows start from is the previous one, never the new.
                     val kept = opening?.first
-                    if (figures.size == 1 && BALANCE_LINE.containsMatchIn(description) &&
+                    if (figures.size == 1 && isBalanceLine(description) &&
                         !CLOSING_LINE.containsMatchIn(description) &&
                         (OPENING_LINE.containsMatchIn(description) || kept == null || !OPENING_LINE.containsMatchIn(kept))
                     ) {
@@ -771,7 +773,7 @@ object PdfStatementParser {
         val emptied = lines.count { line ->
             line.figures.size == 1 &&
                 near(line.figures.single().endsAt, rightmost) &&
-                !BALANCE_LINE.containsMatchIn(line.description)
+                !isBalanceLine(line.description)
         }
         return rightmost.takeIf { emptied == 0 }
     }
@@ -1036,7 +1038,10 @@ object PdfStatementParser {
         val plausible = FIRST_PLAUSIBLE_YEAR..(thisYear + 1)
         // A year written as part of a date — "12 June 2026", "June 2026",
         // "01/03/2026" — says far more than a four-digit number anywhere.
-        val inDates = lines.flatMap { line -> YEAR_IN_DATE.findAll(line).map { it.groupValues[1].toInt() } }
+        // Not the year of a date still to come — "Payment due 18 January
+        // 2025" on December's card statement put every row a year late.
+        val inDates = lines.filterNot { DUE_LINE.containsMatchIn(it) }
+            .flatMap { line -> YEAR_IN_DATE.findAll(line).map { it.groupValues[1].toInt() } }
             .filter { it in plausible }
         if (inDates.isNotEmpty()) return inDates.max()
         val anywhere = lines.flatMap { YEAR.findAll(it).map { match -> match.value.toInt() } }
@@ -1221,9 +1226,21 @@ object PdfStatementParser {
         """(?i)\b(previous(\s+statement)?\s+balance|opening\s+balance|brought\s+forward|b/f|balance\s+from\s+previous)\b""",
     )
 
+    /**
+     * A balance line, by its wording — never "balance transfer" or a fee,
+     * which are money moving, not where the account stands.
+     */
+    private fun isBalanceLine(text: String): Boolean =
+        BALANCE_LINE.containsMatchIn(text) && !NOT_A_BALANCE.containsMatchIn(text)
+
+    private val NOT_A_BALANCE = Regex("""(?i)\bbalance\s+transfer|\btransfer\b|\bfee\b""")
+
     private val BALANCE_LINE = Regex(
         """(?i)\b(balance|brought forward|carried forward|b/?f|c/?f|opening|closing)\b""",
     )
+
+    /** A line about a payment still to be made: its date says nothing about the rows. */
+    private val DUE_LINE = Regex("""(?i)\b(due|pay by|payment date|minimum payment|direct debit will be taken)\b""")
 
     /** At least this many transaction lines before a PDF counts as a statement. */
     private const val MIN_ROWS = 2

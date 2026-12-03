@@ -348,8 +348,10 @@ class ReportBuilder @Inject constructor(
     }
 
     private suspend fun cashFlow(period: ReportPeriod, scope: ReportScope): Report {
+        // For one account, money moved into it counts too — a saver's
+        // standing order is how it grows.
         val transactions = transactionDao.getBetween(period.start, period.end)
-            .filter { scope.accountId == null || it.accountId == scope.accountId }
+            .filter { !it.isArchived && (scope.accountId == null || it.accountId == scope.accountId || it.transferAccountId == scope.accountId) }
 
         // Start from the balance the day before the period so the line is
         // absolute rather than relative.
@@ -372,8 +374,11 @@ class ReportBuilder @Inject constructor(
                     // A transfer between two accounts we hold nets to zero
                     // across the household, so it only moves the line when a
                     // single account is in scope.
-                    TransactionType.TRANSFER ->
-                        if (scope.accountId != null) -entry.amountMinor else 0L
+                    TransactionType.TRANSFER -> when (scope.accountId) {
+                        null -> 0L
+                        entry.transferAccountId -> entry.amountMinor
+                        else -> -entry.amountMinor
+                    }
                 }
             }
             series += DatedAmount(date, running)

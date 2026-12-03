@@ -77,7 +77,15 @@ class InsightRepository @Inject constructor(
             personId = personId,
         )
 
-        val rules = recurringRuleDao.getAllActive()
+        // Only what comes into or leaves the money in view: a standing order
+        // between two spending accounts isn't money gone, a card's bills are
+        // already in its spending, and on one person's tab the other's wage
+        // and bills aren't theirs.
+        val spendIds = inScope.filterNot { it.isSavings || it.isLiability }.map { it.account.id }.toSet()
+        val rules = recurringRuleDao.getAllActive().filter { rule ->
+            rule.accountId in spendIds &&
+                (rule.type != com.rhys.financetracker.domain.model.TransactionType.TRANSFER || rule.transferAccountId !in spendIds)
+        }
         val goals = savingsGoalDao.observeActiveWithProgress().first()
 
         // Money moved from the spending accounts into savings this month, less

@@ -30,6 +30,7 @@ object XlsxReader {
     private const val SHARED_STRINGS = "xl/sharedStrings.xml"
     private const val WORKBOOK = "xl/workbook.xml"
     private const val SHEET_PREFIX = "xl/worksheets/sheet"
+    private const val STYLES = "xl/styles.xml"
 
     /** Guard against a malicious or corrupt archive expanding without limit. */
     private const val MAX_CELLS_PER_SHEET = 200_000
@@ -49,6 +50,7 @@ object XlsxReader {
         var sharedStrings: List<String> = emptyList()
         val sheetXml = sortedMapOf<Int, String>()
         var sheetNames: List<String> = emptyList()
+        var dateStyles: Set<String>? = null
 
         ZipInputStream(input.buffered()).use { zip ->
             var entry: ZipEntry? = zip.nextEntry
@@ -57,6 +59,7 @@ object XlsxReader {
                 when {
                     name == SHARED_STRINGS -> sharedStrings = parseSharedStrings(zip.readLimited())
                     name == WORKBOOK -> sheetNames = parseSheetNames(zip.readLimited())
+                    name == STYLES -> dateStyles = runCatching { parseDateStyles(zip.readLimited()) }.getOrNull()
                     name.startsWith(SHEET_PREFIX) && name.endsWith(".xml") -> {
                         val index = name.removePrefix(SHEET_PREFIX).removeSuffix(".xml")
                             .toIntOrNull() ?: 1
@@ -71,7 +74,7 @@ object XlsxReader {
         val sheets = sheetXml.entries.mapIndexed { position, (index, xml) ->
             SheetData(
                 name = sheetNames.getOrNull(index - 1) ?: "Sheet${position + 1}",
-                rows = parseSheet(xml, sharedStrings),
+                rows = parseSheet(xml, sharedStrings, dateStyles),
             )
         }
         return WorkbookData(fileName = fileName, sheets = sheets)
@@ -118,7 +121,41 @@ object XlsxReader {
         return result
     }
 
-    private fun parseSheet(xml: String, sharedStrings: List<String>): List<List<String>> {
+    /**
+     * The cell styles (by index, as a cell's `s` names them) that show a
+     * date. Only those cells are read as dates: a styled £25,000 is a number,
+     * though 25000 days after 1899 is 1968.
+     */
+    private fun parseDateStyles(xml: String): Set<String> {
+        val customDates = mutableSetOf<Int>()
+        val styles = mutableListOf<Int>()
+        val parser = newParser(xml)
+        var inCellXfs = false
+        var event = parser.eventType
+        while (event != XmlPullParser.END_DOCUMENT) {
+            if (event == XmlPullParser.START_TAG) {
+                when (parser.name) {
+                    "numFmt" -> {
+                        val id = parser.getAttributeValue(null, "numFmtId")?.toIntOrNull()
+                        val code = parser.getAttributeValue(null, "formatCode").orEmpty()
+                            .replace(Regex("""\[[^]]*]|"[^"]*""""), "").lowercase()
+                        if (id != null && Regex("[dy]").containsMatchIn(code) && !code.contains("0")) customDates += id
+                    }
+                    "cellXfs" -> inCellXfs = true
+                    "xf" -> if (inCellXfs) styles += parser.getAttributeValue(null, "numFmtId")?.toIntOrNull() ?: 0
+                }
+            } else if (event == XmlPullParser.END_TAG && parser.name == "cellXfs") {
+                inCellXfs = false
+            }
+            event = parser.next()
+        }
+        return styles.withIndex()
+            .filter { (_, format) -> format in 14..22 || format in 45..47 || format in customDates }
+            .map { it.index.toString() }
+            .toSet()
+    }
+
+    private fun parseSheet(xml: String, sharedStrings: List<String>, dateStyles: Set<String>?): List<List<String>> {
         val rows = mutableListOf<List<String>>()
         val parser = newParser(xml)
 
@@ -151,12 +188,15 @@ object XlsxReader {
                         if (cellsSeen++ < MAX_CELLS_PER_SHEET) {
                             // Honour the cell's column letter so that gaps in the
                             // row do not shift every later column left.
-                            val columnIndex = columnIndexOf(cellReference)
+                            // A cell without its letter follows the one before it.
+                            val columnIndex = cellReference?.let { columnIndexOf(it) } ?: currentRow.size
                             while (currentRow.size < columnIndex) currentRow.add("")
                             val text = resolveCell(
                                 raw = value.toString(),
                                 type = cellType,
-                                style = cellStyle,
+                                // With the workbook's styles, only date-styled cells
+                                // are dates; without them, the old guess.
+                                isDate = if (dateStyles != null) cellStyle in dateStyles else cellStyle != null,
                                 sharedStrings = sharedStrings,
                             )
                             if (currentRow.size == columnIndex) {
@@ -184,7 +224,7 @@ object XlsxReader {
     private fun resolveCell(
         raw: String,
         type: String?,
-        style: String?,
+        isDate: Boolean,
         sharedStrings: List<String>,
     ): String {
         if (raw.isBlank()) return ""
@@ -193,7 +233,7 @@ object XlsxReader {
             "b" -> if (raw == "1") "TRUE" else "FALSE"
             "str", "inlineStr" -> raw
             "e" -> "" // a formula error such as #DIV/0! — treat as empty
-            else -> formatNumber(raw, style)
+            else -> formatNumber(raw, isDate)
         }
     }
 
@@ -202,10 +242,11 @@ object XlsxReader {
      * ISO dates, because a bare 45000 in a "due date" column is not useful to
      * the mapping step.
      */
-    private fun formatNumber(raw: String, style: String?): String {
+    private fun formatNumber(raw: String, isDate: Boolean): String {
         val number = raw.toDoubleOrNull() ?: return raw
-        if (style != null && number in DATE_SERIAL_RANGE && number == Math.floor(number)) {
-            return EXCEL_EPOCH.plusDays(number.toLong()).toString()
+        // A date with a time ("45000.5") is still that day.
+        if (isDate && number in DATE_SERIAL_RANGE) {
+            return EXCEL_EPOCH.plusDays(Math.floor(number).toLong()).toString()
         }
         // Trim the floating-point noise Excel writes ("1862.2299999999998").
         return BigDecimal(raw).stripTrailingZeros().toPlainString()

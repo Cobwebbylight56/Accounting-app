@@ -131,10 +131,27 @@ object RepaymentPairing {
     private fun namesPlainly(text: String, name: String): Boolean {
         if (OwnAccountMatcher.nameScore(name, text) == null) return false
         val padded = " $text "
-        return TransactionFingerprint.normaliseDescription(name).split(' ')
+        val matched = TransactionFingerprint.normaliseDescription(name).split(' ')
             .filter { it.length >= PLAIN_WORD && it !in NOT_A_NAME }
-            .any { padded.contains(" $it ") }
+            .filter { padded.contains(" $it ") }
+        if (matched.isEmpty()) return false
+        // A card named after a shop — "Tesco Credit Card", "PayPal Credit" —
+        // shares its name with every purchase there. Only a payment that
+        // says it's a payment is paying it off; a card company's own name
+        // ("Zopa", "Capital One") is enough by itself.
+        return matched.any { it in CARD_COMPANIES } || REPAY_WORDS.any { padded.contains(" $it ") }
     }
+
+    /** Names that are only ever a card or loan company, never a shop. */
+    private val CARD_COMPANIES = setOf(
+        "zopa", "capital", "barclaycard", "amex", "american", "vanquis", "aqua", "mbna", "tymit", "newday",
+        "marbles", "fluid", "jaja", "klarna", "clearpay", "zilch", "novuna", "moneybarn", "creation",
+    )
+
+    /** Words that say a payment is paying something off. */
+    private val REPAY_WORDS = setOf(
+        "payment", "pymt", "pmt", "repayment", "repay", "dd", "direct", "debit", "card", "credit", "loan", "finance", "bank",
+    )
 
     /** Words in a card's or loan's name that don't say whose it is. */
     private val NOT_A_NAME = setOf("card", "credit", "loan", "loans", "finance", "mortgage", "account", "bank")

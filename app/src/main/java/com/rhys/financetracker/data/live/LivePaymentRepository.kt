@@ -132,8 +132,10 @@ class LivePaymentRepository @Inject constructor(
         if (alert == null) {
             if (balance == null) return Outcome.NOT_A_PAYMENT
             val accounts = accountDao.getAllActive()
-            val accountId = chooseAccount(app, bank, tapApp, BankAlertParser.endingIn(title, text), settings, accounts)
-                ?: return Outcome.NO_ACCOUNT
+            // A balance alone only goes on an account known for certain: on a
+            // guess it would overwrite another account's balance every day.
+            val ending = BankAlertParser.endingIn(title, text)
+            val accountId = sureAccount(app, bank, tapApp, ending, settings, accounts) ?: return Outcome.NO_ACCOUNT
             return if (setBalance(accountId, balance, accounts, appLabel)) Outcome.BALANCE else Outcome.NOT_A_PAYMENT
         }
         if (app !in BankApps.KNOWN && app !in settings.liveAlertApps) {
@@ -155,9 +157,14 @@ class LivePaymentRepository @Inject constructor(
         // bank's own alert knows the account, and so does a wallet that names
         // the card. A guess is never learned: one wrong first guess filed every
         // tap on that card, from then on, under the first current account.
+        // Known for certain — chosen for the app or card, named by the card,
+        // its digits, or the only account with the bank's name — rather than
+        // the default account as a last resort. Only then is the card learned
+        // or the bank's balance written onto the account.
+        val sure = sureAccount(app, bank, tapApp, alert.ending, settings, accounts, alert.card) == accountId
         alert.ending?.let { ending ->
             when {
-                !tapApp -> settingsRepository.setLiveCardAccount(ending, accountId)
+                !tapApp && sure -> settingsRepository.setLiveCardAccount(ending, accountId)
                 byCard != null -> settingsRepository.setLiveCardAccount(ending, byCard)
             }
         }
@@ -168,12 +175,12 @@ class LivePaymentRepository @Inject constructor(
         // when Wallet or PayPal came first, the bank's alert puts it right.
         val now = Instant.now().toEpochMilli()
         val recent = transactionDao.recentLive(alert.amountMinor, now - LiveTwins.TOLD_TWICE_MILLIS).map {
-            LiveTwins.Row(it.id, it.hash, it.type, it.accountId, it.createdAt)
+            LiveTwins.Row(it.id, it.hash, it.type, it.accountId, it.createdAt, alert.amountMinor, it.description)
         }
-        val twin = LiveTwins.sameAs(app, alert.type, now, recent)
+        val twin = LiveTwins.sameAs(app, alert.type, now, recent, accountId, alert.payee)
         // Already in, but the balance the bank gives with it still counts.
         suspend fun alreadyIn(): Outcome {
-            if (balance != null) setBalance(accountId, balance, accounts, appLabel = null)
+            if (balance != null && sure) setBalance(accountId, balance, accounts, appLabel = null)
             return Outcome.ALREADY_ADDED
         }
         if (twin != null) {
@@ -191,7 +198,7 @@ class LivePaymentRepository @Inject constructor(
             val first = transactionDao.getById(other.id) ?: return@let
             val move = TidyUpRepository.asTransfer(first, accountId, now).copy(notes = first.notes ?: MOVE_NOTE)
             transactionDao.update(move)
-            if (balance != null) setBalance(accountId, balance, accounts, appLabel = null)
+            if (balance != null && sure) setBalance(accountId, balance, accounts, appLabel = null)
             val names = listOf(move.accountId, move.transferAccountId).map { id -> accounts.firstOrNull { it.id == id }?.name ?: "?" }
             settingsRepository.logLiveAlert(
                 LiveAlertLogEntry(now, appLabel, "Move", "${Money.format(alert.amountMinor)} · ${names.joinToString(" → ")} · told by both banks"),
@@ -291,7 +298,7 @@ class LivePaymentRepository @Inject constructor(
         ).joinToString(" · ")
         settingsRepository.setLiveAlertLast(summary)
         // The balance after it, when the alert gives one, is the account's now.
-        val balanceSet = balance != null && setBalance(accountId, balance, accounts, appLabel = null)
+        val balanceSet = balance != null && sure && setBalance(accountId, balance, accounts, appLabel = null)
         settingsRepository.logLiveAlert(
             LiveAlertLogEntry(
                 Instant.now().toEpochMilli(),
@@ -359,6 +366,24 @@ class LivePaymentRepository @Inject constructor(
             accounts = options,
             defaultAccountId = settings.defaultAccountId,
         )
+    }
+
+    /** The account for an alert when it's known for certain, or null; see [BankApps.pickAccountSurely]. */
+    private fun sureAccount(
+        app: String,
+        bank: String?,
+        tapApp: Boolean,
+        ending: String?,
+        settings: AppSettings,
+        accounts: List<AccountEntity>,
+        card: String? = null,
+    ): Long? {
+        fun valid(id: Long?) = id?.takeIf { wanted -> accounts.any { it.id == wanted } }
+        val options = optionsOf(accounts)
+        if (!tapApp) valid(settings.liveAlertAccounts[app])?.let { return it }
+        valid(ending?.let { settings.liveCardAccounts[it] })?.let { return it }
+        if (card != null) BankApps.pickByCard(card, options)?.let { return it }
+        return BankApps.pickAccountSurely(bank.takeUnless { tapApp }, ending, options)
     }
 
     private fun optionsOf(accounts: List<AccountEntity>): List<BankApps.AccountOption> = accounts.map { account ->

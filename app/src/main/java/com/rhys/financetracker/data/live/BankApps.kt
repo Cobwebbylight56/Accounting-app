@@ -166,6 +166,25 @@ object BankApps {
      * that names the bank (a card for a card company), then the default
      * account, then the first day-to-day one.
      */
+    fun pickAccountSurely(bank: String?, ending: String?, accounts: List<AccountOption>): Long? = surely(bank, ending, accounts)
+
+    /**
+     * The account a payment from [bank] surely belongs in: the only one
+     * naming the card's last four digits, or the only one with the bank's
+     * name — never a fallback. Null when it can't be told.
+     */
+    private fun surely(bank: String?, ending: String?, accounts: List<AccountOption>): Long? {
+        ending?.let { digits ->
+            accounts.filter { digits in it.name || it.notes.orEmpty().contains(digits) }.singleOrNull()?.let { return it.id }
+        }
+        if (bank != null) {
+            val named = accounts.filter { it.name.contains(bank, ignoreCase = true) }
+            val fits = if (bank == "American Express") named.filter { it.isCard } else named.filter { it.isSpending }
+            (fits.singleOrNull() ?: named.singleOrNull())?.let { return it.id }
+        }
+        return null
+    }
+
     fun pickAccount(
         bank: String?,
         ending: String?,

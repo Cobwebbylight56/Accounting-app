@@ -25,12 +25,27 @@ object LiveTwins {
         val accountId: Long,
         val createdAt: Long,
         val amountMinor: Long = 0L,
+        /** Who it was paid to or from, as the alert said. */
+        val description: String = "",
     ) {
         val app: String get() = hash.split(':').getOrNull(1).orEmpty()
     }
 
-    /** The payment [app]'s alert, of [type] money, tells of again — the latest — or null. */
-    fun sameAs(app: String, type: TransactionType, now: Long, rows: List<Row>): Row? =
+    /**
+     * The payment [app]'s alert, of [type] money, tells of again — the latest — or null.
+     *
+     * With [accountId] and [payee], one told more than a few minutes apart
+     * must be on the same account or to the same payee: £4.50 at Pret on a
+     * card in the morning isn't £4.50 at Boots from the current account at lunch.
+     */
+    fun sameAs(
+        app: String,
+        type: TransactionType,
+        now: Long,
+        rows: List<Row>,
+        accountId: Long? = null,
+        payee: String? = null,
+    ): Row? =
         rows.filter { row ->
             val ago = now - row.createdAt
             sameWay(row.type, type) && when {
@@ -38,8 +53,24 @@ object LiveTwins {
                 ago <= SAME_PAYMENT_MILLIS -> true
                 row.app == app -> false
                 else -> app in BankApps.ALSO_TOLD_BY_BANK || row.app in BankApps.ALSO_TOLD_BY_BANK
-            }
+            } && (
+                // Seconds apart it's one tap told twice, whichever account a
+                // wallet guessed; hours apart it has to agree.
+                ago <= SAME_PAYMENT_MILLIS || accountId == null || row.accountId == accountId || payeesAgree(payee, row.description)
+                )
         }.maxByOrNull { it.createdAt }
+
+    /** Two payees that share a real word: "PRET A MANGER" and "Pret A Manger London". */
+    internal fun payeesAgree(a: String?, b: String?): Boolean {
+        fun words(text: String?) = text.orEmpty().lowercase().split(Regex("[^a-z0-9]+"))
+            .filter { it.length >= 3 && it !in GENERIC }.toSet()
+        return words(a).intersect(words(b)).isNotEmpty()
+    }
+
+    private val GENERIC = setOf(
+        "card", "payment", "payments", "contactless", "purchase", "ltd", "limited", "the", "www", "com",
+        "gbr", "london", "with", "from", "spent", "paid", "visa", "mastercard", "debit", "credit",
+    )
 
     /**
      * The other half of a move between two of your own accounts — money out
@@ -75,7 +106,7 @@ object LiveTwins {
         val found = mutableListOf<Doubled>()
         for (row in rows.filter { it.hash.startsWith("live:") }.sortedWith(compareBy({ it.createdAt }, { it.id }))) {
             val earlier = kept.filter { it.amountMinor == row.amountMinor }
-            val same = sameAs(row.app, row.type, row.createdAt, earlier)
+            val same = sameAs(row.app, row.type, row.createdAt, earlier, row.accountId, row.description)
             if (same != null) {
                 if (same.app in BankApps.ALSO_TOLD_BY_BANK && row.app !in BankApps.ALSO_TOLD_BY_BANK) {
                     found += Doubled(extra = same.id, kept = row.id)
