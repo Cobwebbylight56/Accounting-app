@@ -3,7 +3,9 @@ package com.rhys.financetracker.ui.importer
 import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.rhys.financetracker.core.money.Money
 import com.rhys.financetracker.core.result.AppResult
+import com.rhys.financetracker.core.time.DateUtils
 import com.rhys.financetracker.data.importer.AccountFitCheck
 import com.rhys.financetracker.data.importer.ColumnRole
 import com.rhys.financetracker.data.importer.DetectedLayout
@@ -630,6 +632,19 @@ class ImportViewModel @Inject constructor(
     }
 
     /** Step 3: write the selected rows. */
+    /** What a statement's gaps come to, said once for Needs a look. */
+    private fun gapNote(check: StatementCheck): String {
+        val gap = check.gaps.first()
+        val missing = Money.format(check.gaps.sumOf { kotlin.math.abs(it.unaccountedMinor) })
+        return if (check.gaps.size == 1) {
+            "$missing isn't accounted for between " +
+                (gap.after?.let { DateUtils.formatShort(it) } ?: "the start") + " and " +
+                (gap.before?.let { DateUtils.formatShort(it) } ?: "the end") + "."
+        } else {
+            "$missing isn't accounted for, in ${check.gaps.size} places."
+        }
+    }
+
     fun applyImport() {
         viewModelScope.launch {
             _state.value = _state.value.copy(isBusy = true)
@@ -644,6 +659,14 @@ class ImportViewModel @Inject constructor(
                     // itself — remembered once it's really in, not on reading.
                     if (account != null && current.canImportStatement) {
                         settingsRepository.rememberStatementAccount(current.statementIds, account.id)
+                        // A gap seen on the review goes to Needs a look, so
+                        // it isn't lost once Import is pressed; one that adds
+                        // up clears the last statement's.
+                        val check = current.check
+                        when {
+                            check.isProvenComplete -> settingsRepository.setBalanceGap(account.id, null)
+                            check.canBeChecked -> settingsRepository.setBalanceGap(account.id, gapNote(check))
+                        }
                     }
                     val balanceNote = if (account != null && current.canImportStatement) {
                         val check = current.check

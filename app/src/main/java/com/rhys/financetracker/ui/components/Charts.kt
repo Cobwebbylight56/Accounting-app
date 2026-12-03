@@ -1,5 +1,7 @@
 package com.rhys.financetracker.ui.components
 
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.ui.semantics.progressBarRangeInfo
 import android.graphics.Paint
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
@@ -277,7 +279,8 @@ fun ChartLegend(
                         if (onEntryClick == null) {
                             Modifier
                         } else {
-                            Modifier.clickable { onEntryClick(index) }
+                            // Picked is said, not only shown in a colour.
+                            Modifier.selectable(selected = isSelected, onClick = { onEntryClick(index) })
                         },
                     )
                     .padding(vertical = 6.dp),
@@ -291,6 +294,7 @@ fun ChartLegend(
                 Text(
                     text = entry.label,
                     style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = if (isSelected) androidx.compose.ui.text.font.FontWeight.SemiBold else null,
                     color = if (isSelected) {
                         MaterialTheme.colorScheme.primary
                     } else {
@@ -633,7 +637,14 @@ fun ProgressBarRow(
 ) {
     // Grows from nothing when it appears, and to its new length when it changes.
     val grow = rememberReveal(listOf(fraction))
-    Column(modifier = modifier.fillMaxWidth().padding(vertical = 6.dp)) {
+    Column(
+        // One item: "Groceries, £120, 60 percent".
+        modifier = modifier.fillMaxWidth()
+            .semantics(mergeDescendants = true) {
+                progressBarRangeInfo = androidx.compose.ui.semantics.ProgressBarRangeInfo(fraction.coerceIn(0f, 1f), 0f..1f)
+            }
+            .padding(vertical = 6.dp),
+    ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
                 text = label,

@@ -1,5 +1,7 @@
 package com.rhys.financetracker.ui.components
 
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.heading
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -63,7 +65,7 @@ fun AddButton(actions: AddActions, modifier: Modifier = Modifier) {
                     "Add",
                     style = MaterialTheme.typography.titleLarge,
                     fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier.padding(horizontal = 24.dp, vertical = 4.dp),
+                    modifier = Modifier.padding(horizontal = 24.dp, vertical = 4.dp).semantics { heading() },
                 )
                 fun go(action: () -> Unit) {
                     open = false

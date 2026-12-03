@@ -55,8 +55,12 @@ data class UntilPayday(
             }
             // The next pay day after today: on pay day itself the wage is in,
             // and what's left has to last to the one after.
+            // Pay due at a weekend or on a bank holiday comes the working day
+            // before; once that day has come, it's in, and the next one counts.
             val payday = wages.mapNotNull { rule ->
-                RecurrenceCalculator.upcomingOccurrences(rule, today.plusDays(1), today.plusDays(LOOK_AHEAD), limit = 1).firstOrNull()
+                RecurrenceCalculator.upcomingOccurrences(rule, today.minusDays(EARLY_DAYS), today.plusDays(LOOK_AHEAD), limit = 4)
+                    .map(WorkingDays::onOrBefore)
+                    .firstOrNull { it.isAfter(today) }
             }.minOrNull()
             val until = payday?.minusDays(1) ?: today.withDayOfMonth(today.lengthOfMonth())
             val goingOut = running.filter { rule ->
@@ -68,7 +72,11 @@ data class UntilPayday(
             }
             val bills = goingOut.sumOf { rule -> RecurrenceCalculator.upcomingOccurrences(rule, today, until).size * rule.amountMinor }
             val monthEnd = today.withDayOfMonth(today.lengthOfMonth())
-            val wageDays = wages.flatMap { rule -> RecurrenceCalculator.upcomingOccurrences(rule, today, monthEnd).map { it to rule.amountMinor } }
+            val wageDays = wages.flatMap { rule ->
+                RecurrenceCalculator.upcomingOccurrences(rule, today.minusDays(EARLY_DAYS), monthEnd.plusDays(EARLY_DAYS))
+                    .map { WorkingDays.onOrBefore(it) to rule.amountMinor }
+                    .filter { (day, _) -> !day.isBefore(today) && !day.isAfter(monthEnd) }
+            }
             return UntilPayday(
                 availableMinor = availableMinor,
                 billsMinor = bills,
@@ -81,5 +89,8 @@ data class UntilPayday(
 
         /** A wage paid every month is always due within this many days. */
         private const val LOOK_AHEAD = 40L
+
+        /** How far early a wage can come for weekends and holidays: Christmas into New Year. */
+        private const val EARLY_DAYS = 5L
     }
 }

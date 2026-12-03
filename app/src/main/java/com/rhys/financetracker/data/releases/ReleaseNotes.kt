@@ -22,6 +22,19 @@ object ReleaseNotes {
     /** Every release, newest first. */
     val ALL: List<Release> = listOf(
         Release(
+            "2.14.0", LocalDate.of(2026, 12, 3), "The last of the check-over",
+            listOf(
+                "Pay day moves to the Friday before when it falls on a weekend or bank holiday, so \"Safe to spend until\" and the wage's day are right.",
+                "Advice only says a category is down near the month's end, when the month can fairly be compared, and a coming shortfall says how much a month would close it.",
+                "Breakdowns count the same everywhere: money in and out, the category list and reports all count a split payment by its parts. A category opened from Spending stays on the person you were looking at and totals only that category's part.",
+                "Bank alerts: a payment alerted after the bank told you the balance comes off it, rather than waiting a day.",
+                "A statement that doesn't add up stays in Needs a look after you import it, until a statement that does comes in or you say it's fine. Needs a look and Sort spending give the same count of payments to sort.",
+                "The forecast leaves out a first month you only have part of; a payee starting with two numbers (\"24 HOUR GARAGE\") no longer moves the date a year; an account named like a loan that you set back to money held stays as you set it.",
+                "The PIN wait gets longer each time it runs out, and Clear all data is all or nothing. A category's \"Warn me over\" is now called that, so it isn't mixed up with the Budget tab. \"Left to spend\" on a past month says what was left, and bills are only taken off the person they're for.",
+                "TalkBack: headings are marked, rows read as one, ▲ ▼ → × are said in words, advice says how serious it is in words, card spending says \"On a card\" and a chart's chosen key is announced.",
+            ),
+        ),
+        Release(
             "2.13.0", LocalDate.of(2026, 12, 3), "More from the check-over",
             listOf(
                 "Needs a look tells you when a bank alert couldn't be added, with a way to choose its account, so the money isn't quietly missing.",

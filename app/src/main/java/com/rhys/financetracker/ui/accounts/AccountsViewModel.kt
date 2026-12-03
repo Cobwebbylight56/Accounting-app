@@ -315,16 +315,27 @@ class AccountEditViewModel @Inject constructor(
             // Editing keeps what the form doesn't show — archived, its place in
             // the list, when it was made — rather than resetting it.
             val stored = if (accountId == Routes.NEW_ID) null else accountRepository.get(accountId)
+            val typedBalance = (Money.parseOrNull(current.openingBalanceText) ?: 0L).let { typed ->
+                // Owed money is kept below nothing, whichever way it was typed.
+                if (current.holding == com.rhys.financetracker.domain.model.Holding.OWED) -kotlin.math.abs(typed) else typed
+            }
+            // A new balance for today is read from the bank, which already
+            // has today's typed-in and alerted payments in it; they count on
+            // top of it, so they come off what's stored.
+            val balanceChanged = stored != null &&
+                (stored.openingBalanceMinor != typedBalance || stored.openingBalanceDate != current.openingBalanceDate)
+            val onTop = if (balanceChanged && current.openingBalanceDate == com.rhys.financetracker.core.time.DateUtils.today()) {
+                accountRepository.countedOnTopOn(accountId, current.openingBalanceDate)
+            } else {
+                0L
+            }
             val entity = (stored ?: AccountEntity(name = name, type = current.type, personId = ownerId, colorHex = current.colorHex)).copy(
                 id = if (accountId == Routes.NEW_ID) 0L else accountId,
                 name = name,
                 type = current.type,
                 holding = current.holding,
                 personId = ownerId,
-                // Owed money is kept below nothing, whichever way it was typed.
-                openingBalanceMinor = (Money.parseOrNull(current.openingBalanceText) ?: 0L).let { typed ->
-                    if (current.holding == com.rhys.financetracker.domain.model.Holding.OWED) -kotlin.math.abs(typed) else typed
-                },
+                openingBalanceMinor = typedBalance - onTop,
                 openingBalanceDate = current.openingBalanceDate,
                 overdraftLimitMinor = Money.parseOrNull(current.overdraftText) ?: 0L,
                 lowBalanceThresholdMinor = Money.parseOrNull(current.lowBalanceText),

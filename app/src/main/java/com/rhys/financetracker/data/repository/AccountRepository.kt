@@ -140,6 +140,14 @@ class AccountRepository @Inject constructor(
         }
 
     /**
+     * What the entries typed in or added from bank alerts on [date] move an
+     * account by. They count on top of a balance given for that day, so a
+     * balance read from the bank today — which has them in — takes them off.
+     */
+    suspend fun countedOnTopOn(accountId: Long, date: LocalDate): Long =
+        transactionDao.manualNetOn(accountId, date)
+
+    /**
      * Says what an account holds on [asOf]: the balance from then on is this,
      * plus whatever happens after that day.
      *

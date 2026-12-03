@@ -20,8 +20,24 @@ data class SplitPart(
     @androidx.room.ColumnInfo(name = "category_color") val categoryColor: String?,
 )
 
+/** How much of one broken-down payment is in the categories asked about. */
+data class SplitShare(
+    @androidx.room.ColumnInfo(name = "transaction_id") val transactionId: Long,
+    @androidx.room.ColumnInfo(name = "total_minor") val totalMinor: Long,
+)
+
 @Dao
 interface SplitDao {
+
+    @Query(
+        """
+        SELECT transaction_id, SUM(amount_minor) AS total_minor
+        FROM transaction_splits
+        WHERE transaction_id IN (:transactionIds) AND category_id IN (:categoryIds)
+        GROUP BY transaction_id
+        """,
+    )
+    suspend fun sharesIn(transactionIds: List<Long>, categoryIds: Set<Long>): List<SplitShare>
 
     @Query(
         """

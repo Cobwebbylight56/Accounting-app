@@ -57,6 +57,18 @@ class TransactionRepository @Inject constructor(
     fun search(filter: TransactionFilter): Flow<List<TransactionWithDetails>> =
         transactionDao.searchRaw(TransactionQuery.build(filter))
 
+    /**
+     * How much of each broken-down payment in [transactionIds] is in
+     * [categoryIds]: a £100 shop with £80 of food counts £80 under Food.
+     */
+    suspend fun splitSharesIn(transactionIds: List<Long>, categoryIds: Set<Long>): Map<Long, Long> =
+        if (transactionIds.isEmpty() || categoryIds.isEmpty()) {
+            emptyMap()
+        } else {
+            transactionIds.chunked(500).flatMap { splitDao.sharesIn(it, categoryIds) }
+                .associate { it.transactionId to it.totalMinor }
+        }
+
     suspend fun searchOnce(filter: TransactionFilter): List<TransactionWithDetails> =
         transactionDao.searchRawOnce(TransactionQuery.build(filter))
 

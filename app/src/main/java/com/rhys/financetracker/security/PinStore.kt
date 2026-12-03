@@ -41,6 +41,9 @@ class PinStore @Inject constructor(
         /** After this many wrong PINs the app pauses before accepting another. */
         const val MAX_ATTEMPTS_BEFORE_DELAY = 5
         const val LOCKOUT_MILLIS = 30_000L
+        /** Each lockout in a row doubles the wait, up to this. */
+        const val MAX_LOCKOUT_MILLIS = 15 * 60_000L
+        const val KEY_LOCKOUTS = "pin_lockouts"
     }
 
     /**
@@ -78,6 +81,7 @@ class PinStore @Inject constructor(
             .remove(KEY_SALT)
             .remove(KEY_FAILED_ATTEMPTS)
             .remove(KEY_LOCKED_UNTIL)
+            .remove(KEY_LOCKOUTS)
             .apply()
     }
 
@@ -88,22 +92,33 @@ class PinStore @Inject constructor(
     fun checkPin(pin: String): PinCheck {
         val lockedUntil = prefs.getLong(KEY_LOCKED_UNTIL, 0L)
         val now = System.currentTimeMillis()
-        if (lockedUntil > now) return PinCheck.TemporarilyLocked(lockedUntil - now)
+        if (lockedUntil > now) {
+            // A wait longer than any lockout gives means the clock was put
+            // back: it's a full wait from now, not one stretched for hours.
+            val left = lockedUntil - now
+            if (left <= MAX_LOCKOUT_MILLIS) return PinCheck.TemporarilyLocked(left)
+            prefs.edit().putLong(KEY_LOCKED_UNTIL, now + MAX_LOCKOUT_MILLIS).apply()
+            return PinCheck.TemporarilyLocked(MAX_LOCKOUT_MILLIS)
+        }
 
         val storedHash = prefs.getString(KEY_HASH, null)?.fromHex()
         val salt = prefs.getString(KEY_SALT, null)?.fromHex()
         if (storedHash == null || salt == null) return PinCheck.NotSet
 
         return if (constantTimeEquals(hash(pin, salt), storedHash)) {
-            prefs.edit().putInt(KEY_FAILED_ATTEMPTS, 0).putLong(KEY_LOCKED_UNTIL, 0L).apply()
+            prefs.edit().putInt(KEY_FAILED_ATTEMPTS, 0).putLong(KEY_LOCKED_UNTIL, 0L).putInt(KEY_LOCKOUTS, 0).apply()
             PinCheck.Correct
         } else {
             val attempts = prefs.getInt(KEY_FAILED_ATTEMPTS, 0) + 1
             val editor = prefs.edit().putInt(KEY_FAILED_ATTEMPTS, attempts)
             if (attempts >= MAX_ATTEMPTS_BEFORE_DELAY) {
-                editor.putLong(KEY_LOCKED_UNTIL, now + LOCKOUT_MILLIS).putInt(KEY_FAILED_ATTEMPTS, 0)
+                // Five more wrong after a wait doubles the next one, so the
+                // waits don't simply start again: 30 seconds, 1 minute, 2…
+                val lockouts = prefs.getInt(KEY_LOCKOUTS, 0)
+                val wait = (LOCKOUT_MILLIS shl lockouts.coerceAtMost(10)).coerceAtMost(MAX_LOCKOUT_MILLIS)
+                editor.putLong(KEY_LOCKED_UNTIL, now + wait).putInt(KEY_FAILED_ATTEMPTS, 0).putInt(KEY_LOCKOUTS, lockouts + 1)
                 editor.apply()
-                PinCheck.TemporarilyLocked(LOCKOUT_MILLIS)
+                PinCheck.TemporarilyLocked(wait)
             } else {
                 editor.apply()
                 PinCheck.Wrong(MAX_ATTEMPTS_BEFORE_DELAY - attempts)

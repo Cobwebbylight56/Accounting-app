@@ -187,6 +187,9 @@ class StatementRepairRepository @Inject constructor(
         val now = Instant.now().toEpochMilli()
         val wrong = accountDao.getAllActive().mapNotNull { account ->
             if (account.holding == Holding.OWED) return@mapNotNull null
+            // Put right once. Set back to money held after that, it was the
+            // person's own choice — "Car loan pot" is savings — and stays.
+            if (account.notes?.contains(OWED_NOTE) == true) return@mapNotNull null
             val type = AccountNaming.owedTypeFor(account.name) ?: return@mapNotNull null
             account.copy(
                 type = type,

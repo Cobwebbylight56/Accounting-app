@@ -188,7 +188,8 @@ private fun ResultCard(result: TidyUpResult, onOpenSortSpending: () -> Unit) {
             Line("Regular payments set up as bills", result.billsAdded.size)
             if (result.billsAdded.isNotEmpty()) {
                 Text(
-                    text = result.billsAdded.joinToString(),
+                    text = result.billsAdded.joinToString() +
+                        ". One that isn't a bill? Open it in Regular payments and delete it — its payments stay.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )

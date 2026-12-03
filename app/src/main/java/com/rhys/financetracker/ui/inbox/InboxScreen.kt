@@ -1,5 +1,7 @@
 package com.rhys.financetracker.ui.inbox
 
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.heading
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -91,7 +93,7 @@ data class InboxItem(
     /** For a price rise: "subscription key:new amount", to say it's been seen. */
     val riseKey: String? = null,
 ) {
-    enum class Kind { RESORTED, UNSORTED, TO_CHECK, OLD_ALERTS, MISSING_STATEMENT, SUBSCRIPTION_MISSED, PRICE_RISE, BACKUP, LIVE_NOT_ADDED }
+    enum class Kind { RESORTED, UNSORTED, TO_CHECK, OLD_ALERTS, MISSING_STATEMENT, BALANCE_GAP, SUBSCRIPTION_MISSED, PRICE_RISE, BACKUP, LIVE_NOT_ADDED }
 }
 
 /** Where an inbox item's action goes; the screen hands these to navigation. */
@@ -154,7 +156,8 @@ class InboxViewModel @Inject constructor(
         }
 
     private val counts = combine(
-        transactionDao.observeUncategorisedCount(DateUtils.today().minusDays(UNSORTED_DAYS)),
+        // The same count as Sort spending shows, so the two never disagree.
+        transactionDao.observeUnsortedCount(com.rhys.financetracker.data.importer.Refiling.VAGUE),
         transactionDao.observeUnconfirmed().map { it.size },
         transactionDao.observeOldLiveCount(DateUtils.today().minusDays(OLD_ALERT_DAYS)),
     ) { unsorted, toCheck, oldAlerts -> Triple(unsorted, toCheck, oldAlerts) }
@@ -163,9 +166,9 @@ class InboxViewModel @Inject constructor(
         settingsRepository.settings,
         accountRepository.observeWithBalances(),
         counts,
-        missingStatements,
+        combine(missingStatements, settingsRepository.balanceGaps) { missing, gaps -> missing to gaps },
         subscriptions,
-    ) { settings, balances, (unsorted, toCheck, oldAlerts), missing, regular ->
+    ) { settings, balances, (unsorted, toCheck, oldAlerts), (missing, gaps), regular ->
         val missed = regular.filter { it.status == SubscriptionTracker.Status.MISSED }
         // Gone up lately, and not yet said OK to.
         val risen = regular.filter { sub ->
@@ -200,7 +203,7 @@ class InboxViewModel @Inject constructor(
                 add(
                     InboxItem(
                         InboxItem.Kind.UNSORTED,
-                        title = "$unsorted ${if (unsorted == 1) "payment" else "payments"} with no category",
+                        title = "$unsorted ${if (unsorted == 1) "payment" else "payments"} to sort",
                         detail = "Sort them by who they went to — one tap files every payment to the same place.",
                         action = "Sort",
                     ),
@@ -229,6 +232,20 @@ class InboxViewModel @Inject constructor(
                         secondAction = if (months.size == 1) "It was empty" else "They were empty",
                         accountId = id,
                         months = months,
+                    ),
+                )
+            }
+            // A statement that didn't add up when it came in.
+            gaps.forEach { (id, note) ->
+                val account = balances.firstOrNull { it.account.id == id }?.account ?: return@forEach
+                add(
+                    InboxItem(
+                        InboxItem.Kind.BALANCE_GAP,
+                        title = "${account.name}: the last statement didn't add up",
+                        detail = "$note A payment may not have been read — compare the account with the statement.",
+                        action = "Open",
+                        secondAction = "It's fine",
+                        accountId = id,
                     ),
                 )
             }
@@ -302,6 +319,7 @@ class InboxViewModel @Inject constructor(
             }
             InboxItem.Kind.OLD_ALERTS -> routes.importStatement()
             InboxItem.Kind.MISSING_STATEMENT -> item.accountId?.let(routes.openAccount)
+            InboxItem.Kind.BALANCE_GAP -> item.accountId?.let(routes.openAccount)
             InboxItem.Kind.SUBSCRIPTION_MISSED -> routes.openBills()
             // Seen once looked at: it isn't news any more.
             InboxItem.Kind.PRICE_RISE -> {
@@ -344,12 +362,14 @@ class InboxViewModel @Inject constructor(
             InboxItem.Kind.PRICE_RISE -> viewModelScope.launch {
                 item.riseKey?.let { settingsRepository.markPriceRiseSeen(it) }
             }
+            InboxItem.Kind.BALANCE_GAP -> viewModelScope.launch {
+                item.accountId?.let { settingsRepository.setBalanceGap(it, null) }
+            }
             else -> Unit
         }
     }
 
     private companion object {
-        const val UNSORTED_DAYS = 92L
         const val OLD_ALERT_DAYS = 35L
         const val LOOK_BACK_MONTHS = 11L
         const val MONTHS_NAMED = 3
@@ -365,6 +385,7 @@ private fun iconFor(kind: InboxItem.Kind): ImageVector = when (kind) {
     InboxItem.Kind.TO_CHECK -> Icons.Outlined.FactCheck
     InboxItem.Kind.OLD_ALERTS -> Icons.Outlined.Bolt
     InboxItem.Kind.MISSING_STATEMENT -> Icons.Outlined.CalendarMonth
+    InboxItem.Kind.BALANCE_GAP -> Icons.Outlined.FactCheck
     InboxItem.Kind.SUBSCRIPTION_MISSED -> Icons.Outlined.Subscriptions
     InboxItem.Kind.PRICE_RISE -> Icons.AutoMirrored.Outlined.TrendingUp
     InboxItem.Kind.BACKUP -> Icons.Outlined.Backup
@@ -594,7 +615,7 @@ fun InboxScreen(
             }
             item {
                 Spacer(Modifier.size(8.dp))
-                Text("Tidy up", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                Text("Tidy up", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, modifier = Modifier.semantics { heading() })
             }
             item {
                 TextButton(onClick = routes.sortPayments) { Text("Sort payments by who they went to") }

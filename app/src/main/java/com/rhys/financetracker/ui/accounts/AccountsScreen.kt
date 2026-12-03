@@ -640,7 +640,7 @@ fun AccountEditScreen(
                 },
             )
             SwitchRow(
-                label = "Shared household account",
+                label = "Joint account (shared by the household)",
                 checked = state.form.isShared,
                 onCheckedChange = { value -> viewModel.update { it.copy(isShared = value) } },
             )

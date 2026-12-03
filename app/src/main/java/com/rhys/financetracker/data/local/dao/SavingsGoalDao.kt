@@ -36,7 +36,7 @@ interface SavingsGoalDao {
                         FROM transactions t
                         WHERE t.account_id = a2.id AND t.is_archived = 0
                           AND (t.date > a2.opening_balance_date
-                            OR (t.date = a2.opening_balance_date AND t.source = 'MANUAL'))
+                            OR (t.date = a2.opening_balance_date AND t.source IN ('MANUAL', 'LIVE')))
                     ), 0)
                     + IFNULL((
                         SELECT SUM(t2.amount_minor)
@@ -44,7 +44,7 @@ interface SavingsGoalDao {
                         WHERE t2.transfer_account_id = a2.id AND t2.type = 'TRANSFER'
                           AND t2.is_archived = 0
                           AND (t2.date > a2.opening_balance_date
-                            OR (t2.date = a2.opening_balance_date AND t2.source = 'MANUAL'))
+                            OR (t2.date = a2.opening_balance_date AND t2.source IN ('MANUAL', 'LIVE')))
                     ), 0)
                 FROM accounts a2 WHERE a2.id = g.account_id
             ) ELSE IFNULL((
@@ -72,7 +72,7 @@ interface SavingsGoalDao {
                         FROM transactions t
                         WHERE t.account_id = a2.id AND t.is_archived = 0
                           AND (t.date > a2.opening_balance_date
-                            OR (t.date = a2.opening_balance_date AND t.source = 'MANUAL'))
+                            OR (t.date = a2.opening_balance_date AND t.source IN ('MANUAL', 'LIVE')))
                     ), 0)
                     + IFNULL((
                         SELECT SUM(t2.amount_minor)
@@ -80,7 +80,7 @@ interface SavingsGoalDao {
                         WHERE t2.transfer_account_id = a2.id AND t2.type = 'TRANSFER'
                           AND t2.is_archived = 0
                           AND (t2.date > a2.opening_balance_date
-                            OR (t2.date = a2.opening_balance_date AND t2.source = 'MANUAL'))
+                            OR (t2.date = a2.opening_balance_date AND t2.source IN ('MANUAL', 'LIVE')))
                     ), 0)
                 FROM accounts a2 WHERE a2.id = g.account_id
             ) ELSE IFNULL((
@@ -106,7 +106,7 @@ interface SavingsGoalDao {
                         FROM transactions t
                         WHERE t.account_id = a2.id AND t.is_archived = 0
                           AND (t.date > a2.opening_balance_date
-                            OR (t.date = a2.opening_balance_date AND t.source = 'MANUAL'))
+                            OR (t.date = a2.opening_balance_date AND t.source IN ('MANUAL', 'LIVE')))
                     ), 0)
                     + IFNULL((
                         SELECT SUM(t2.amount_minor)
@@ -114,7 +114,7 @@ interface SavingsGoalDao {
                         WHERE t2.transfer_account_id = a2.id AND t2.type = 'TRANSFER'
                           AND t2.is_archived = 0
                           AND (t2.date > a2.opening_balance_date
-                            OR (t2.date = a2.opening_balance_date AND t2.source = 'MANUAL'))
+                            OR (t2.date = a2.opening_balance_date AND t2.source IN ('MANUAL', 'LIVE')))
                     ), 0)
                 FROM accounts a2 WHERE a2.id = g.account_id
             ) ELSE IFNULL((

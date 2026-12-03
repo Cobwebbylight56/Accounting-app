@@ -1,5 +1,7 @@
 package com.rhys.financetracker.ui.importer
 
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
 import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -1159,7 +1161,7 @@ private fun ReviewStep(state: ImportState, viewModel: ImportViewModel) {
                     }
                     Spacer(Modifier.height(6.dp))
                     Text(
-                        text = "The app remembers this payee for next time.",
+                        text = "Pick an account and the app remembers it for this payee next time.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -1314,7 +1316,7 @@ private fun StatementCheckCard(
         when {
             check.isProvenComplete -> Text(
                 text = "✓ Every row adds up to the statement's own balance: " +
-                    "${Money.format(check.startBalanceMinor ?: 0L)} at the start → " +
+                    "${Money.format(check.startBalanceMinor ?: 0L)} at the start, " +
                     "${Money.format(check.endBalanceMinor ?: 0L)} at the end. Nothing is missing.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = colors.positive,
@@ -1408,6 +1410,7 @@ private fun CandidateRow(
                 Text(
                     text = if (out) "→ into $other" else "← from $other",
                     style = MaterialTheme.typography.bodySmall,
+                    modifier = Modifier.semantics { contentDescription = if (out) "Into $other" else "From $other" },
                     color = MaterialTheme.colorScheme.primary,
                     fontWeight = FontWeight.SemiBold,
                 )
@@ -1451,6 +1454,11 @@ private fun CandidateRow(
         TextButton(
             onClick = onFlip,
             enabled = candidate.isImportable && candidate.target == ImportTarget.TRANSACTION,
+            // Said as what it is and what a tap does, not "minus 12 pounds".
+            modifier = Modifier.semantics {
+                contentDescription = Money.format(candidate.amountMinor) + (if (isIncome) " in" else " out") +
+                    ". Tap if it went the other way."
+            },
         ) {
             Text(
                 text = (if (isIncome) "+" else "−") + Money.format(candidate.amountMinor),

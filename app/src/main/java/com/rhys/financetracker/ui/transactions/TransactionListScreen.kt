@@ -1,5 +1,7 @@
 package com.rhys.financetracker.ui.transactions
 
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
@@ -517,6 +519,13 @@ private fun TransactionRow(
                         TransactionType.TRANSFER -> "→ ${Money.format(entry.amountMinor)}"
                     },
                     style = MaterialTheme.typography.bodyLarge,
+                    modifier = Modifier.semantics {
+                        contentDescription = when (entry.type) {
+                            TransactionType.INCOME -> "${Money.format(entry.amountMinor)} in"
+                            TransactionType.EXPENSE -> "${Money.format(entry.amountMinor)} out"
+                            TransactionType.TRANSFER -> "${Money.format(entry.amountMinor)} moved"
+                        }
+                    },
                     color = colors.amountOf(item),
                 )
                 if (entry.type == TransactionType.TRANSFER && item.transferAccountName != null) {
@@ -526,9 +535,17 @@ private fun TransactionRow(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
+                // Card spending is yellow rather than red; said in words too.
+                if (item.isOnCredit) {
+                    Text(
+                        text = "On a card",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
             }
             IconButton(onClick = { showMenu = true }) {
-                Icon(Icons.Default.MoreVert, contentDescription = "Actions")
+                Icon(Icons.Default.MoreVert, contentDescription = "Actions for ${entry.description}")
             }
         }
 

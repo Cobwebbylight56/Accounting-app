@@ -23,32 +23,36 @@ class LedgerRequests @Inject constructor() {
     val requests: StateFlow<TransactionFilter?> = pending
 
     /** One category's payments in [month]; a null [categoryId] means the uncategorised ones. */
-    fun openCategory(categoryId: Long?, month: YearMonth) =
-        openCategoryBetween(categoryId, month.atDay(1), month.atEndOfMonth())
+    fun openCategory(categoryId: Long?, month: YearMonth, personId: Long? = null) =
+        openCategoryBetween(categoryId, month.atDay(1), month.atEndOfMonth(), personId)
 
     /** One category's payments between two dates — a report's period, say. */
-    fun openCategoryBetween(categoryId: Long?, from: java.time.LocalDate, to: java.time.LocalDate) {
+    fun openCategoryBetween(categoryId: Long?, from: java.time.LocalDate, to: java.time.LocalDate, personId: Long? = null) {
         pending.value = TransactionFilter(
             categoryIds = categoryId?.let { setOf(it) }.orEmpty(),
             onlyUncategorised = categoryId == null,
+            // The person whose spending was showing: their category, not everyone's.
+            personIds = personId?.let { setOf(it) }.orEmpty(),
             dateFrom = from,
             dateTo = to,
         )
     }
 
     /** A group's payments in [month]: the group and every category in it. */
-    fun openCategories(categoryIds: Set<Long>, month: YearMonth) {
+    fun openCategories(categoryIds: Set<Long>, month: YearMonth, personId: Long? = null) {
         pending.value = TransactionFilter(
             categoryIds = categoryIds,
+            personIds = personId?.let { setOf(it) }.orEmpty(),
             dateFrom = month.atDay(1),
             dateTo = month.atEndOfMonth(),
         )
     }
 
     /** A search for [text] in [month] — one payee's payments, say. */
-    fun openSearch(text: String, month: YearMonth) {
+    fun openSearch(text: String, month: YearMonth, personId: Long? = null) {
         pending.value = TransactionFilter(
             text = text,
+            personIds = personId?.let { setOf(it) }.orEmpty(),
             dateFrom = month.atDay(1),
             dateTo = month.atEndOfMonth(),
         )

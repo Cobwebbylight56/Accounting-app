@@ -43,18 +43,19 @@ enum class InsightKind(val displayName: String) {
  * How much attention an insight deserves.  Used for ordering and colour, not to
  * decide whether to show it — a quiet month should still say so.
  */
-enum class InsightSeverity(val weight: Int) {
+/** [label] says the severity in words, so it never rests on colour alone. */
+enum class InsightSeverity(val weight: Int, val label: String?) {
     /** Something is going well and is worth knowing. */
-    GOOD(0),
+    GOOD(0, "Going well"),
 
     /** Neutral information. */
-    INFO(1),
+    INFO(1, null),
 
     /** Worth a look. */
-    WATCH(2),
+    WATCH(2, "Worth a look"),
 
     /** Money will run out, or a goal will be missed, unless something changes. */
-    ACT(3),
+    ACT(3, "Needs doing"),
 }
 
 /**

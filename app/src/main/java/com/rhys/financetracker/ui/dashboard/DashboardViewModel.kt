@@ -586,7 +586,7 @@ class DashboardViewModel @Inject constructor(
         val external = values[10] as ExternalDataSnapshot
         val month = values[11] as YearMonth
         val currentScope = values[12] as DashboardScope
-        val committed = values[13] as Long
+        // values[13]: the old all-household bills figure; billsStillDue is scoped below.
         val insights = values[14] as InsightReport
         val activity = values[15] as List<AccountActivity>
         val savings = values[16] as PotFlow
@@ -621,6 +621,21 @@ class DashboardViewModel @Inject constructor(
         val liabilities = inScope.filter { it.isLiability }.sumOf { it.balanceMinor }
         val spendAccounts = inScope.filterNot { it.isSavings || it.isLiability }
         val spendable = spendAccounts.sumOf { it.balanceMinor }
+        // Bills still to go out this month from the accounts on this tab. A
+        // finished month has none still to come; another person's bills
+        // aren't taken off this person's money.
+        val billsStillDue = if (month == DateUtils.currentYearMonth()) {
+            val inScopeIds = inScope.map { it.account.id }.toSet()
+            val today = DateUtils.today()
+            runningRules
+                .filter { it.type == TransactionType.EXPENSE && !it.isPaused && it.accountId in inScopeIds }
+                .sumOf { rule ->
+                    com.rhys.financetracker.domain.recurrence.RecurrenceCalculator
+                        .upcomingOccurrences(rule, today, month.atEndOfMonth()).size * rule.amountMinor
+                }
+        } else {
+            0L
+        }
         // Only for the month we're in: what's there now, less what goes out before pay day.
         val untilPayday = if (month == DateUtils.currentYearMonth()) {
             UntilPayday.of(
@@ -647,7 +662,7 @@ class DashboardViewModel @Inject constructor(
                     if (potCounts) cashPot else 0L,
                 monthIncomeMinor = monthTotals.incomeMinor,
                 monthExpenseMinor = monthTotals.expenseMinor,
-                committedRecurringMinor = committed,
+                committedRecurringMinor = billsStillDue,
                 savingsInMinor = savings.intoPotMinor,
                 savingsOutMinor = savings.outOfPotMinor,
                 cashPotMinor = cashPot,

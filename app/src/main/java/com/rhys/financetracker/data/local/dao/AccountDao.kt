@@ -33,12 +33,15 @@ interface AccountDao {
          * dated before then is already inside that figure, so a statement
          * reaching back further must not add it again. Anything after it
          * moves the balance on. On the day itself, only what was typed in by
-         * hand counts: a statement's rows for that day are in the figure.
+         * hand or added from a bank alert counts: a statement's rows for that
+         * day are in the figure. A balance read from the bank on the day takes
+         * off what of those was already there (TransactionDao.manualNetOn), so
+         * a payment alerted after the bank said the balance still comes off it.
          */
-        const val COUNTS = """(t.date > a.opening_balance_date OR (t.date = a.opening_balance_date AND t.source = 'MANUAL'))"""
+        const val COUNTS = """(t.date > a.opening_balance_date OR (t.date = a.opening_balance_date AND t.source IN ('MANUAL', 'LIVE')))"""
 
         /** [COUNTS], for the second alias used for transfers in. */
-        const val TRANSFER_IN_COUNTS = """(t2.date > a.opening_balance_date OR (t2.date = a.opening_balance_date AND t2.source = 'MANUAL'))"""
+        const val TRANSFER_IN_COUNTS = """(t2.date > a.opening_balance_date OR (t2.date = a.opening_balance_date AND t2.source IN ('MANUAL', 'LIVE')))"""
     }
 
     @Query(

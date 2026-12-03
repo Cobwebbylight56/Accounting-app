@@ -473,6 +473,12 @@ wage — not from smaller regular money in like Child Benefit. If no wage is set
 up, it runs to the end of the month instead (**Safe to spend this month**). It
 only takes off regular bills you've set up; when there are none it says so.
 
+Pay due on a Saturday, Sunday or bank holiday arrives on the working day
+before, as banks pay it, so a wage due Sunday the 28th makes payday Friday the
+26th. England and Wales bank holidays are worked out for any year — Easter,
+the May and August Mondays, Christmas, Boxing Day and New Year, moved to the
+Monday when they fall at a weekend.
+
 **Money in** says when your wage is due ("Wage due 28 Oct") rather than
 showing £0.00 before payday. Once it has arrived it shows what came in, and
 any more still due.
@@ -756,6 +762,11 @@ its date, category and the statement's balance after it.
 A statement without a running balance can't be checked this way; compare the
 totals shown with the statement's own.
 
+A statement imported with a gap stays in **Needs a look** ("Current account:
+the last statement didn't add up") with what looked missing, so it isn't
+forgotten once you press Import. **Open** goes to the account; **It's fine**
+clears it, and so does the next statement for that account that adds up.
+
 ### Several statements at once, and taking one back out
 
 Pick as many statements as you like in the file chooser — a year of monthly
@@ -998,7 +1009,11 @@ One shop can be several kinds of spending: food at Tesco, but a T-shirt and
 washing-up liquid too; fuel at the pump, but a drink and crisps with it.
 Break the payment down and each part counts in its own category. Spending,
 the graphs and Advice all see £45.40 of Fuel, £1.85 of Drinks and £1.35 of
-Food, not £48.60 of Fuel. The payment itself is unchanged.
+Food, not £48.60 of Fuel. The payment itself is unchanged. Money in and out
+on Home, the Spending totals and reports count it the same way, so they always
+agree with the category list. Opened from Spending, a category shows only the
+person you were looking at, and its total counts only the part of a broken-down
+payment in that category.
 
 **The groups.** Every item on a receipt is put into one of these:
 
@@ -1771,6 +1786,9 @@ is on, the recent-apps preview shows nothing of your money.
 The PIN can't be reset or read back — make sure you both know it. If it's
 forgotten, the only way in is to clear the app's storage in the phone's
 settings (which removes everything) and restore your latest backup.
+
+Five wrong PINs make you wait 30 seconds; five more after that, a minute, then
+two, up to 15 minutes. The right PIN starts it from the beginning again.
 
 Your PIN is never stored. What is stored is a scrambled version of it that
 cannot practically be turned back into the PIN, held in encrypted storage

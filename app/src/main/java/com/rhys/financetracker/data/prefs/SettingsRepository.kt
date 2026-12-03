@@ -73,6 +73,7 @@ class SettingsRepository @Inject constructor(
         val LAST_RESORT_UNDO = stringPreferencesKey("last_resort_undo")
         val BACKUP_NUDGE_SNOOZED_UNTIL = longPreferencesKey("backup_nudge_snoozed_until")
         val LIVE_NOT_ADDED_SEEN = longPreferencesKey("live_not_added_seen")
+        val BALANCE_GAPS = stringPreferencesKey("balance_gaps")
         val LIVE_ALERTS = booleanPreferencesKey("live_alerts")
         val LIVE_ALERT_ACCOUNTS = stringPreferencesKey("live_alert_accounts")
         val LIVE_ALERT_APPS = stringSetPreferencesKey("live_alert_apps")
@@ -250,7 +251,7 @@ class SettingsRepository @Inject constructor(
                 Keys.LIVE_ALERT_SEEN, Keys.LIVE_ALERT_LAST, Keys.LIVE_ALERT_LOG, Keys.SUBSCRIPTION_PLANS,
                 Keys.PROGRESS_REPORTS, Keys.PROGRESS_UNSEEN, Keys.PROGRESS_CHECKED, Keys.LIVE_CARD_ACCOUNTS,
                 Keys.STATEMENT_GAPS_OK, Keys.PRICE_RISES_SEEN, Keys.BUDGET_SUGGESTIONS_SEEN,
-                Keys.STATEMENT_ACCOUNTS, Keys.DEFAULT_ACCOUNT_ID,
+                Keys.STATEMENT_ACCOUNTS, Keys.DEFAULT_ACCOUNT_ID, Keys.BALANCE_GAPS,
             ).forEach { prefs.remove(it) }
         }
     }
@@ -276,8 +277,35 @@ class SettingsRepository @Inject constructor(
             if (prefs[Keys.DEFAULT_ACCOUNT_ID] in accountIds) prefs.remove(Keys.DEFAULT_ACCOUNT_ID)
             prefs.remove(Keys.LAST_RESORT_UNDO)
             prefs.remove(Keys.LAST_RESORT_SUMMARY)
+            val gaps = readGaps(prefs[Keys.BALANCE_GAPS]).filterKeys { it !in accountIds }
+            if (gaps.isEmpty()) prefs.remove(Keys.BALANCE_GAPS) else prefs[Keys.BALANCE_GAPS] = writeGaps(gaps)
         }
     }
+
+    /**
+     * Statements whose running balance didn't add up when they came in: what
+     * looked missing, per account. Kept for Needs a look, so a gap seen on
+     * the review screen isn't forgotten the moment Import is pressed.
+     */
+    val balanceGaps: Flow<Map<Long, String>> = preferences.map { readGaps(it[Keys.BALANCE_GAPS]) }
+
+    /** Notes a gap on [accountId]'s latest statement; null clears it (one that adds up, or dismissed). */
+    suspend fun setBalanceGap(accountId: Long, text: String?) {
+        context.dataStore.edit { prefs ->
+            val gaps = readGaps(prefs[Keys.BALANCE_GAPS]).toMutableMap()
+            if (text == null) gaps.remove(accountId) else gaps[accountId] = text.replace('\n', ' ')
+            if (gaps.isEmpty()) prefs.remove(Keys.BALANCE_GAPS) else prefs[Keys.BALANCE_GAPS] = writeGaps(gaps)
+        }
+    }
+
+    private fun readGaps(stored: String?): Map<Long, String> =
+        stored.orEmpty().split('\n').mapNotNull { line ->
+            val id = line.substringBefore(':', "").toLongOrNull() ?: return@mapNotNull null
+            id to line.substringAfter(':')
+        }.toMap()
+
+    private fun writeGaps(gaps: Map<Long, String>): String =
+        gaps.entries.joinToString("\n") { (id, text) -> "$id:$text" }
 
     suspend fun setAutoBackupKeep(count: Int) = put(Keys.AUTO_BACKUP_KEEP, count.coerceIn(1, 100))
     suspend fun setLastBackupAt(timestamp: Long) = put(Keys.LAST_BACKUP_AT, timestamp)

@@ -319,9 +319,14 @@ fun CategoryEditScreen(
             )
 
             AmountField(
-                label = "Monthly budget (optional)",
+                label = "Warn me over (a month, optional)",
                 value = state.form.monthlyBudgetText,
                 onValueChange = { text -> viewModel.update { it.copy(monthlyBudgetText = text) } },
+            )
+            Text(
+                text = "Advice says when this category goes over it. Separate from the Budget tab.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
 
             ColorPicker(

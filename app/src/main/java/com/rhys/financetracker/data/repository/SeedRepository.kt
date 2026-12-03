@@ -1,5 +1,6 @@
 package com.rhys.financetracker.data.repository
 
+import androidx.room.withTransaction
 import com.rhys.financetracker.core.money.Money
 import com.rhys.financetracker.core.result.AppResult
 import com.rhys.financetracker.core.result.runCatchingApp
@@ -274,27 +275,31 @@ class SeedRepository @Inject constructor(
 
     /**
      * Removes every record but keeps the app usable, re-seeding the defaults.
-     * Offered in Settings behind a confirmation, and used by "restore" before
-     * a backup is written in.
+     * Offered in Settings behind a confirmation. All of it or none: a failure
+     * part-way leaves the data as it was, not half gone.
      */
     suspend fun clearAllData(): AppResult<Unit> =
         runCatchingApp("Could not clear the data") {
-            database.splitDao().deleteAll()
-            database.transactionDao().deleteAll()
-            database.budgetDao().deleteAllLines()
-            database.cashPotDao().deleteAll()
-            database.incomeChangeDao().deleteAll()
-            database.importProfileDao().deleteAll()
-            database.recurringRuleDao().deleteAll()
-            database.savingsGoalDao().deleteAll()
-            database.monthlySnapshotDao().deleteAll()
-            database.accountDao().deleteAll()
-            database.categoryDao().deleteAll()
-            database.personDao().deleteAll()
-            database.externalDataDao().deleteAll()
+            database.withTransaction { clearTables() }
             settingsRepository.forgetHousehold()
             seedIfEmpty()
         }
+
+    private suspend fun clearTables() {
+        database.splitDao().deleteAll()
+        database.transactionDao().deleteAll()
+        database.budgetDao().deleteAllLines()
+        database.cashPotDao().deleteAll()
+        database.incomeChangeDao().deleteAll()
+        database.importProfileDao().deleteAll()
+        database.recurringRuleDao().deleteAll()
+        database.savingsGoalDao().deleteAll()
+        database.monthlySnapshotDao().deleteAll()
+        database.accountDao().deleteAll()
+        database.categoryDao().deleteAll()
+        database.personDao().deleteAll()
+        database.externalDataDao().deleteAll()
+    }
 
     /** Inserts the default categories, resolving parent references by name. */
     private suspend fun seedCategories() {

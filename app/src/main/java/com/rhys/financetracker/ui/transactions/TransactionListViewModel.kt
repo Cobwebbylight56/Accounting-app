@@ -31,6 +31,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
@@ -70,8 +71,28 @@ class TransactionListViewModel @Inject constructor(
         effectiveFilter.flatMapLatest { transactionRepository.search(it) }
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
+    /**
+     * The amount each listed payment counts for. Filtered to categories, a
+     * broken-down payment counts only its parts in them, as the Spending tab
+     * counted it — not its whole amount.
+     */
+    private val counted: StateFlow<List<Pair<TransactionWithDetails, Long>>> =
+        combine(results, effectiveFilter) { items, current -> items to current.categoryIds }
+            .mapLatest { (items, categoryIds) ->
+                val splitIds = items.filter { it.splitCount > 0 }.map { it.transaction.id }
+                val shares = transactionRepository.splitSharesIn(splitIds, categoryIds)
+                items.map { item ->
+                    val amount = when {
+                        categoryIds.isEmpty() || item.splitCount == 0 -> item.transaction.amountMinor
+                        else -> shares[item.transaction.id] ?: 0L
+                    }
+                    item to amount
+                }
+            }
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
     val state: StateFlow<TransactionListState> = combine(
-        results,
+        counted,
         effectiveFilter,
         searchText,
         combine(
@@ -80,22 +101,22 @@ class TransactionListViewModel @Inject constructor(
             peopleRepository.observeActive(),
         ) { accounts, categories, people -> Triple(accounts, categories, people) },
         combine(message, exported, lastDeleted) { text, file, deleted -> Triple(text, file, deleted != null) },
-    ) { items, currentFilter, text, options, messages ->
+    ) { amounts, currentFilter, text, options, messages ->
         val (accounts, categories, people) = options
         TransactionListState(
             isLoading = false,
-            transactions = items,
+            transactions = amounts.map { it.first },
             filter = currentFilter,
             searchText = text,
             accounts = accounts,
             categories = categories,
             people = people,
-            totalIncomeMinor = items
-                .filter { it.transaction.type == TransactionType.INCOME }
-                .sumOf { it.transaction.amountMinor },
-            totalExpenseMinor = items
-                .filter { it.transaction.type == TransactionType.EXPENSE }
-                .sumOf { it.transaction.amountMinor },
+            totalIncomeMinor = amounts
+                .filter { it.first.transaction.type == TransactionType.INCOME }
+                .sumOf { it.second },
+            totalExpenseMinor = amounts
+                .filter { it.first.transaction.type == TransactionType.EXPENSE }
+                .sumOf { it.second },
             message = messages.first,
             exportedFile = messages.second,
             canUndoDelete = messages.third,

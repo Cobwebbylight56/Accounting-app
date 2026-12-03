@@ -1,5 +1,7 @@
 package com.rhys.financetracker.ui.transactions
 
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -302,12 +304,14 @@ fun TransactionViewScreen(
 
 @Composable
 private fun Fact(label: String, value: String) = Fact(label) {
-    Text(value, style = MaterialTheme.typography.bodyLarge)
+    // "Current account → Saver" is said "Current account to Saver".
+    Text(value, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.semantics { contentDescription = value.replace(" → ", " to ") })
 }
 
 @Composable
 private fun Fact(label: String, value: @Composable () -> Unit) {
-    Column(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
+    // Label and value read as one: "Account, Current account".
+    Column(Modifier.fillMaxWidth().semantics(mergeDescendants = true) {}.padding(vertical = 8.dp)) {
         Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         value()
     }

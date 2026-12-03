@@ -84,8 +84,10 @@ class InsightEngineTest {
     }
 
     @Test
-    fun `a fall is reported as good news`() {
-        val insights = engine.spendingAdvice(listOf(trend("Fuel", 4_000L, 8_000L)), today)
+    fun `a fall is reported as good news, once the month is nearly over`() {
+        // On the 20th a month isn't over: half a month against a whole one isn't a fall.
+        assertTrue(engine.spendingAdvice(listOf(trend("Fuel", 4_000L, 8_000L)), today).none { it.id.startsWith("spend-down") })
+        val insights = engine.spendingAdvice(listOf(trend("Fuel", 4_000L, 8_000L)), LocalDate.of(2026, 3, 30))
         val fall = insights.first { it.id.startsWith("spend-down") }
         assertEquals(InsightSeverity.GOOD, fall.severity)
         assertTrue(fall.message.contains("£40.00"))
@@ -245,10 +247,15 @@ class InsightEngineTest {
 
     @Test
     fun `a predicted shortfall is flagged for action with the month named`() {
+        // Down to −£600 by June, the third month: £200 a month less closes it.
+        fun month(m: Int, closing: Long) = com.rhys.financetracker.domain.insight.ProjectedMonth(
+            java.time.YearMonth.of(2026, m), 0L, 0L, 0L, closing, isProjected = true,
+        )
         val forecast = Forecast.EMPTY.copy(
             monthsOfHistory = 3,
             firstShortfallMonth = java.time.YearMonth.of(2026, 6),
             typicalMonthlyNetMinor = -20_000L,
+            monthlyProjection = listOf(month(4, 20_000L), month(5, -10_000L), month(6, -60_000L)),
         )
         val shortfall = engine.forecastAdvice(forecast).first { it.id == "shortfall" }
         assertEquals(InsightSeverity.ACT, shortfall.severity)

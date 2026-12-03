@@ -1,5 +1,7 @@
 package com.rhys.financetracker.ui.spending
 
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -338,17 +340,17 @@ class SpendingViewModel @Inject constructor(
 
     /** Leaves the Money tab a filter for this category in this month. */
     fun openCategory(item: CategoryTotal) {
-        ledgerRequests.openCategory(item.categoryId, month.value)
+        ledgerRequests.openCategory(item.categoryId, month.value, personId.value)
     }
 
     /** A group's payments: the group's own and every category's in it. */
     fun openGroup(categoryIds: Set<Long>) {
-        ledgerRequests.openCategories(categoryIds, month.value)
+        ledgerRequests.openCategories(categoryIds, month.value, personId.value)
     }
 
     /** Leaves the Money tab a search for this payee in this month. */
     fun openPayee(name: String) {
-        ledgerRequests.openSearch(name, month.value)
+        ledgerRequests.openSearch(name, month.value, personId.value)
     }
 
     companion object {
@@ -612,6 +614,7 @@ private fun PayeeRow(payee: PayeeTotal, index: Int, asBar: Boolean, share: Float
             Text(
                 text = "${payee.count}× ",
                 style = MaterialTheme.typography.labelSmall,
+                modifier = Modifier.semantics { contentDescription = "${payee.count} times" },
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             Text(Money.format(payee.totalMinor), style = MaterialTheme.typography.bodyMedium)

@@ -8,6 +8,7 @@ import com.rhys.financetracker.domain.report.UntilPayday
 import java.time.LocalDate
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class UntilPaydayTest {
@@ -31,7 +32,7 @@ class UntilPaydayTest {
         )
 
     private val rules = listOf(
-        rule("Rhys's wage", 186_216, 28, TransactionType.INCOME, notes = SpreadsheetImporter.WAGE_MARKER),
+        rule("Alex's wage", 186_216, 28, TransactionType.INCOME, notes = SpreadsheetImporter.WAGE_MARKER),
         rule("Sky", 3_500, 12, TransactionType.EXPENSE),
         rule("Start Save", 5_000, 15, TransactionType.TRANSFER, to = saver),
         // After pay day: not this pay's to cover.
@@ -82,5 +83,25 @@ class UntilPaydayTest {
         assertEquals(23_615L, average.perMonthMinor)
         assertEquals(3, average.months)
         assertNull(com.rhys.financetracker.domain.report.AverageLeftOver.of(0, 0, 0, 0, months = 0))
+    }
+
+    @Test
+    fun `pay due on a Sunday comes the Friday before`() {
+        // The 25th of April 2027 is a Sunday: paid Friday the 23rd.
+        val wage = rule("Sam's wage", 186_216, 25, TransactionType.INCOME, notes = SpreadsheetImporter.WAGE_MARKER)
+            .copy(startDate = LocalDate.of(2027, 1, 25), nextDueDate = LocalDate.of(2027, 4, 25))
+        val before = UntilPayday.of(listOf(wage), setOf(current), 64_000, LocalDate.of(2027, 4, 20))
+        assertEquals(LocalDate.of(2027, 4, 23), before.payday)
+        // On the Saturday it's in: payday is next month's.
+        val after = UntilPayday.of(listOf(wage), setOf(current), 64_000, LocalDate.of(2027, 4, 24))
+        assertEquals(LocalDate.of(2027, 5, 25), after.payday)
+    }
+
+    @Test
+    fun `bank holidays are worked out`() {
+        assertEquals(LocalDate.of(2027, 3, 28), com.rhys.financetracker.domain.report.WorkingDays.easterSunday(2027))
+        assertTrue(com.rhys.financetracker.domain.report.WorkingDays.isBankHoliday(LocalDate.of(2027, 12, 27)))
+        assertTrue(com.rhys.financetracker.domain.report.WorkingDays.isBankHoliday(LocalDate.of(2027, 12, 28)))
+        assertEquals(LocalDate.of(2026, 12, 24), com.rhys.financetracker.domain.report.WorkingDays.onOrBefore(LocalDate.of(2026, 12, 26)))
     }
 }

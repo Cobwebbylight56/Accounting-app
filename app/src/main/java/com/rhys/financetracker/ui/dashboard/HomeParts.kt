@@ -2,6 +2,8 @@
 
 package com.rhys.financetracker.ui.dashboard
 
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.foundation.layout.heightIn
@@ -465,6 +467,7 @@ internal fun MonthList(state: DashboardState) {
             text = if (state.isCurrentMonth) "This month" else month,
             style = MaterialTheme.typography.titleMedium,
             fontWeight = FontWeight.SemiBold,
+            modifier = Modifier.semantics { heading() },
         )
         // Before pay day the month's money in is nothing yet: say when the
         // wage is coming rather than show a bare £0.00.
@@ -548,7 +551,8 @@ private fun MonthRow(
     expected: Boolean = false,
 ) {
     Row(
-        modifier = Modifier.fillMaxWidth(),
+        // Title, note and amount read as one line.
+        modifier = Modifier.fillMaxWidth().semantics(mergeDescendants = true) {},
         verticalAlignment = Alignment.CenterVertically,
     ) {
         // A little bubble, lit from the top left.
@@ -605,7 +609,7 @@ internal fun LoansCard(state: DashboardState, onOpenAccounts: () -> Unit) {
                 text = "Cards, loans and pay later",
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.SemiBold,
-                modifier = Modifier.weight(1f),
+                modifier = Modifier.weight(1f).semantics { heading() },
             )
             TextButton(onClick = onOpenAccounts) { Text("All") }
         }

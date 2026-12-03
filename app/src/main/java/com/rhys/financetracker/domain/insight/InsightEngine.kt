@@ -34,6 +34,9 @@ import kotlin.math.roundToInt
 class InsightEngine @Inject constructor() {
 
     private companion object {
+        /** "Down on usual" is only said in the month's last few days. */
+        private const val MONTH_END_DAYS = 3
+
         /** Below this, a change is noise rather than a habit. */
         const val MEANINGFUL_CHANGE_PERCENT = 15
 
@@ -147,8 +150,11 @@ class InsightEngine @Inject constructor() {
                 )
             }
 
-        // And where it has genuinely fallen, which is worth saying out loud.
+        // And where it has genuinely fallen, which is worth saying out loud —
+        // only near the month's end: on the 12th, £180 against a whole
+        // month's usual £420 isn't "£240 less", it's a month not over yet.
         comparable
+            .filter { today.dayOfMonth >= today.lengthOfMonth() - MONTH_END_DAYS }
             .filter { trend ->
                 val percent = trend.percentChange ?: return@filter false
                 percent <= -MEANINGFUL_CHANGE_PERCENT &&
@@ -405,10 +411,8 @@ class InsightEngine @Inject constructor() {
                     severity = InsightSeverity.ACT,
                     title = "Money runs short in ${DateUtils.formatMonth(month)}",
                     message = "On what is set up and what you normally spend, the balance " +
-                        "goes below zero in ${DateUtils.formatMonth(month)}. Bringing " +
-                        "spending down by " +
-                        "${Money.format(abs(forecast.typicalMonthlyNetMinor).coerceAtLeast(1L))} " +
-                        "a month would close the gap.",
+                        "goes below zero in ${DateUtils.formatMonth(month)}. " +
+                        shortfallFix(forecast, month),
                 ),
             )
         }
@@ -508,5 +512,18 @@ class InsightEngine @Inject constructor() {
         months < 1.25 -> "about a month"
         months < 2.0 -> "about six weeks"
         else -> "about ${months.roundToInt()} months"
+    }
+
+    /**
+     * How much less a month would keep the balance above nothing: the
+     * lowest it reaches, spread over the months until then — not the usual
+     * month's surplus, which has nothing to do with the gap.
+     */
+    private fun shortfallFix(forecast: Forecast, month: java.time.YearMonth): String {
+        val upTo = forecast.monthlyProjection.indexOfFirst { it.month == month }
+        val lowest = forecast.monthlyProjection.minOfOrNull { it.closingBalanceMinor }
+        if (upTo < 0 || lowest == null || lowest >= 0) return "Spending less before then would close the gap."
+        val monthsUntil = (upTo + 1).toLong()
+        return "Bringing spending down by ${Money.format((-lowest + monthsUntil - 1) / monthsUntil)} a month until then would close the gap."
     }
 }

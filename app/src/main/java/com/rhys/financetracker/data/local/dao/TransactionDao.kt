@@ -290,13 +290,17 @@ interface TransactionDao {
     // sent to or from people — is left out for the same reason: £500 to
     // Hannah moves the balance but is not spending, and £500 back is not
     // income. Money with people is where it is counted.
+    //
+    // Totals read a broken-down payment by its parts ($PARTS), as the category
+    // list does, so a £100 shop split £80 food and £20 sent to a friend counts
+    // £80 spent in both places.
 
     @Query(
         """
         SELECT
             IFNULL(SUM(CASE WHEN t.type = 'INCOME' THEN t.amount_minor ELSE 0 END), 0) AS income_minor,
             IFNULL(SUM(CASE WHEN t.type = 'EXPENSE' THEN t.amount_minor ELSE 0 END), 0) AS expense_minor
-        FROM transactions t
+        FROM ($PARTS) t
         LEFT JOIN accounts a ON a.id = t.account_id
         LEFT JOIN categories c ON c.id = t.category_id
         WHERE t.is_archived = 0
@@ -320,7 +324,7 @@ interface TransactionDao {
         SELECT
             IFNULL(SUM(CASE WHEN t.type = 'INCOME' THEN t.amount_minor ELSE 0 END), 0) AS income_minor,
             IFNULL(SUM(CASE WHEN t.type = 'EXPENSE' THEN t.amount_minor ELSE 0 END), 0) AS expense_minor
-        FROM transactions t
+        FROM ($PARTS) t
         LEFT JOIN accounts a ON a.id = t.account_id
         LEFT JOIN categories c ON c.id = t.category_id
         WHERE t.is_archived = 0
@@ -561,7 +565,7 @@ interface TransactionDao {
         SELECT substr(t.date, 1, 7) AS year_month,
                IFNULL(SUM(CASE WHEN t.type = 'INCOME' THEN t.amount_minor ELSE 0 END), 0) AS income_minor,
                IFNULL(SUM(CASE WHEN t.type = 'EXPENSE' THEN t.amount_minor ELSE 0 END), 0) AS expense_minor
-        FROM transactions t
+        FROM ($PARTS) t
         LEFT JOIN accounts a ON a.id = t.account_id
         LEFT JOIN categories c ON c.id = t.category_id
         WHERE t.is_archived = 0
@@ -587,7 +591,7 @@ interface TransactionDao {
         SELECT substr(t.date, 1, 7) AS year_month,
                IFNULL(SUM(CASE WHEN t.type = 'INCOME' THEN t.amount_minor ELSE 0 END), 0) AS income_minor,
                IFNULL(SUM(CASE WHEN t.type = 'EXPENSE' THEN t.amount_minor ELSE 0 END), 0) AS expense_minor
-        FROM transactions t
+        FROM ($PARTS) t
         LEFT JOIN accounts a ON a.id = t.account_id
         LEFT JOIN categories c ON c.id = t.category_id
         WHERE t.is_archived = 0
@@ -614,7 +618,7 @@ interface TransactionDao {
                p.color_hex AS person_color,
                IFNULL(SUM(CASE WHEN t.type = 'INCOME' THEN t.amount_minor ELSE 0 END), 0) AS income_minor,
                IFNULL(SUM(CASE WHEN t.type = 'EXPENSE' THEN t.amount_minor ELSE 0 END), 0) AS expense_minor
-        FROM transactions t
+        FROM ($PARTS) t
         LEFT JOIN accounts a ON a.id = t.account_id
         LEFT JOIN people p ON p.id = COALESCE(t.person_id, a.person_id)
         LEFT JOIN categories c ON c.id = t.category_id
@@ -781,12 +785,12 @@ interface TransactionDao {
         SELECT IFNULL((
             SELECT SUM(CASE WHEN type = 'INCOME' THEN amount_minor ELSE -amount_minor END)
             FROM transactions
-            WHERE account_id = :accountId AND date = :date AND source = 'MANUAL' AND is_archived = 0
+            WHERE account_id = :accountId AND date = :date AND source IN ('MANUAL', 'LIVE') AND is_archived = 0
         ), 0) + IFNULL((
             SELECT SUM(amount_minor)
             FROM transactions
             WHERE transfer_account_id = :accountId AND type = 'TRANSFER' AND date = :date
-              AND source = 'MANUAL' AND is_archived = 0
+              AND source IN ('MANUAL', 'LIVE') AND is_archived = 0
         ), 0)
         """,
     )

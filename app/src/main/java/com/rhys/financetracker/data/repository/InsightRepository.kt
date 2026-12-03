@@ -40,6 +40,9 @@ class InsightRepository @Inject constructor(
         /** How many completed months a category is compared against. */
         const val TREND_MONTHS = 3
 
+        /** Records starting by this day of a month count that month as whole. */
+        const val PART_MONTH_GRACE_DAYS = 3
+
         /** How much history the forecast reads. */
         const val HISTORY_MONTHS = 6
     }
@@ -75,7 +78,18 @@ class InsightRepository @Inject constructor(
             end = month.minusMonths(1).atEndOfMonth(),
             accountId = accountId,
             personId = personId,
-        )
+        ).let { months ->
+            // The month the records start in, if they start part-way through
+            // it, holds half a month of spending: averaged in, it made every
+            // month look cheaper than it is.
+            val first = transactionDao.earliestDate()
+            if (first == null || first.dayOfMonth <= PART_MONTH_GRACE_DAYS) {
+                months
+            } else {
+                val partKey = DateUtils.yearMonthKey(java.time.YearMonth.from(first))
+                months.filterNot { it.yearMonth == partKey }
+            }
+        }
 
         // Only what comes into or leaves the money in view: a standing order
         // between two spending accounts isn't money gone, a card's bills are

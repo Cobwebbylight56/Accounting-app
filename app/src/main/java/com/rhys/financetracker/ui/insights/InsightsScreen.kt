@@ -1,5 +1,6 @@
 package com.rhys.financetracker.ui.insights
 
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -184,6 +185,9 @@ private fun InsightCard(insight: Insight, onClick: (() -> Unit)?) {
             ) {}
             Spacer(Modifier.width(14.dp))
             Column(modifier = Modifier.weight(1f)) {
+                insight.severity.label?.let { words ->
+                    Text(text = words.uppercase(), style = MaterialTheme.typography.labelSmall, color = accent, fontWeight = FontWeight.SemiBold)
+                }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     insight.colorHex?.let {
                         ColorDot(colorFromHex(it), size = 10.dp)

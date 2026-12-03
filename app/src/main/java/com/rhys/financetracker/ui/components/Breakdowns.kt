@@ -1,5 +1,7 @@
 package com.rhys.financetracker.ui.components
 
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -305,6 +307,9 @@ private fun Change(now: Long, before: Long?) {
     Text(
         text = (if (diff > 0) "▲ " else "▼ ") + Money.format(kotlin.math.abs(diff)),
         style = MaterialTheme.typography.labelSmall,
+        modifier = Modifier.semantics {
+            contentDescription = Money.format(kotlin.math.abs(diff)) + if (diff > 0) " more than before" else " less than before"
+        },
         // More spent is the thing to notice.
         color = if (diff > 0) FinanceTheme.colors.expense else FinanceTheme.colors.income,
     )

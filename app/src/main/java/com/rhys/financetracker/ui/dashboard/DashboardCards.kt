@@ -1,5 +1,6 @@
 package com.rhys.financetracker.ui.dashboard
 
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -252,19 +253,27 @@ internal fun DisposableIncomeCard(state: DashboardState) {
         }
         return
     }
-    SectionCard(title = "Left to spend") {
+    // A finished month has no bills still to come: it's what was left.
+    val finished = state.month.isBefore(DateUtils.currentYearMonth())
+    SectionCard(title = if (finished) "Left after bills" else "Left to spend") {
         StatTile(
-            label = "After the bills still to come",
+            label = if (finished) "What was left in ${DateUtils.formatMonth(state.month)}" else "After the bills still to come",
             value = Money.format(summary.disposableMinor, showSign = true),
-            caption = "${Money.format(summary.monthNetMinor, showSign = true)} so far, " +
+            caption = "${Money.format(summary.monthNetMinor, showSign = true)} ${if (finished) "in and out" else "so far"}" +
                 (
                     if (summary.savingsNetMinor != 0L) {
-                        "less ${Money.format(summary.savingsNetMinor)} put aside, "
+                        ", less ${Money.format(summary.savingsNetMinor)} put aside"
                     } else {
                         ""
                     }
                 ) +
-                "less ${Money.format(summary.committedRecurringMinor)} of bills still due",
+                (
+                    if (summary.committedRecurringMinor != 0L) {
+                        ", less ${Money.format(summary.committedRecurringMinor)} of bills still due"
+                    } else {
+                        ""
+                    }
+                ),
             emphasis = when {
                 summary.disposableMinor < 0L -> StatEmphasis.NEGATIVE
                 summary.disposableMinor < 10_000L -> StatEmphasis.WARNING
@@ -1116,6 +1125,9 @@ internal fun InsightsCard(
         }
 
         Column(modifier = Modifier.fillMaxWidth().clickable(onClick = onOpenInsights)) {
+            insight.severity.label?.let { words ->
+                Text(text = words.uppercase(), style = MaterialTheme.typography.labelSmall, color = accent, fontWeight = FontWeight.SemiBold)
+            }
             Text(
                 text = insight.title,
                 style = MaterialTheme.typography.titleSmall,
