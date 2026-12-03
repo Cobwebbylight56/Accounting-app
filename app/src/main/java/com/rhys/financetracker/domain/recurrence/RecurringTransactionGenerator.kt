@@ -14,6 +14,7 @@ import java.time.Instant
 import java.time.LocalDate
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlinx.coroutines.sync.withLock
 
 /**
  * Turns due recurring rules into real transactions.
@@ -38,7 +39,13 @@ class RecurringTransactionGenerator @Inject constructor(
      *   Defaults to today, so future bills are forecast but not posted.
      */
     suspend fun generateDue(through: LocalDate = DateUtils.today()): AppResult<GenerationSummary> =
-        runCatchingApp("Could not create the recurring transactions") {
+        // One run at a time: the app starting and the midnight worker can
+        // both run it, and two at once could each add the same bill.
+        runCatchingApp("Could not create the recurring transactions") { lock.withLock { generateNow(through) } }
+
+    private val lock = kotlinx.coroutines.sync.Mutex()
+
+    private suspend fun generateNow(through: LocalDate): GenerationSummary {
             val dueRules = ruleDao.getDueThrough(through)
             var created = 0
             var skipped = 0
@@ -55,6 +62,10 @@ class RecurringTransactionGenerator @Inject constructor(
                     // REMIND_ONLY rules never post; they exist purely to raise a
                     // notification, so the cursor advances but nothing is written.
                     if (rule.mode == RecurrenceMode.REMIND_ONLY) {
+                        skipped++
+                    } else if (rule.type == TransactionType.TRANSFER && rule.transferAccountId == null) {
+                        // Its other account was deleted: a move to nowhere
+                        // would just take money off this one for good.
                         skipped++
                     } else if (transactionDao.existsForRuleOnDate(rule.id, date)) {
                         skipped++
@@ -85,13 +96,13 @@ class RecurringTransactionGenerator @Inject constructor(
                 rulesTouched++
             }
 
-            GenerationSummary(
+            return GenerationSummary(
                 transactionsCreated = created,
                 occurrencesSkipped = skipped,
                 rulesProcessed = rulesTouched,
                 generatedThrough = through,
             )
-        }
+    }
 
     /** A payment already in for this occurrence, from a statement or a bank alert. */
     private suspend fun alreadyIn(rule: RecurringRuleEntity, date: LocalDate): Long? =

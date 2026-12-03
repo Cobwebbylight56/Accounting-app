@@ -59,7 +59,7 @@ class TransactionListViewModel @Inject constructor(
     private val exported = MutableStateFlow<ExportedFile?>(null)
 
     /** The entry just deleted from the list, kept until its Undo has had its chance. */
-    private val lastDeleted = MutableStateFlow<com.rhys.financetracker.data.local.entity.TransactionEntity?>(null)
+    private val lastDeleted = MutableStateFlow<com.rhys.financetracker.data.repository.DeletedPayment?>(null)
 
     private val effectiveFilter: StateFlow<TransactionFilter> =
         combine(filter, searchText.debounce(SEARCH_DEBOUNCE_MS)) { current, text ->
@@ -232,9 +232,13 @@ class TransactionListViewModel @Inject constructor(
     fun delete(id: Long) {
         viewModelScope.launch {
             val entity = transactionRepository.get(id) ?: return@launch
-            val error = transactionRepository.delete(entity).errorMessageOrNull()
-            if (error == null) lastDeleted.value = entity
-            message.value = error ?: "Deleted \"${entity.description}\""
+            when (val result = transactionRepository.deleteForUndo(entity)) {
+                is com.rhys.financetracker.core.result.AppResult.Success -> {
+                    lastDeleted.value = result.data
+                    message.value = "Deleted \"${entity.description}\""
+                }
+                is com.rhys.financetracker.core.result.AppResult.Failure -> message.value = result.message
+            }
         }
     }
 

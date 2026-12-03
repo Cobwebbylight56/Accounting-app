@@ -253,6 +253,30 @@ class SettingsRepository @Inject constructor(
         }
     }
 
+    /**
+     * After a restore: forgets every setting pointing at one of [accountIds]
+     * (accounts whose number now means a different account) — card endings,
+     * apps, statements and the default account — and the last re-sort's undo,
+     * which named payments that may no longer be the same.
+     */
+    suspend fun forgetAccounts(accountIds: Set<Long>) {
+        context.dataStore.edit { prefs ->
+            fun pruned(key: androidx.datastore.preferences.core.Preferences.Key<String>) {
+                val kept = prefs[key].orEmpty().split(';').filter { pair ->
+                    val id = pair.substringAfter('=', "").toLongOrNull()
+                    pair.contains('=') && id != null && id !in accountIds
+                }
+                if (kept.isEmpty()) prefs.remove(key) else prefs[key] = kept.joinToString(";")
+            }
+            pruned(Keys.LIVE_CARD_ACCOUNTS)
+            pruned(Keys.LIVE_ALERT_ACCOUNTS)
+            pruned(Keys.STATEMENT_ACCOUNTS)
+            if (prefs[Keys.DEFAULT_ACCOUNT_ID] in accountIds) prefs.remove(Keys.DEFAULT_ACCOUNT_ID)
+            prefs.remove(Keys.LAST_RESORT_UNDO)
+            prefs.remove(Keys.LAST_RESORT_SUMMARY)
+        }
+    }
+
     suspend fun setAutoBackupKeep(count: Int) = put(Keys.AUTO_BACKUP_KEEP, count.coerceIn(1, 100))
     suspend fun setLastBackupAt(timestamp: Long) = put(Keys.LAST_BACKUP_AT, timestamp)
     suspend fun setExternalDataEnabled(enabled: Boolean) = put(Keys.EXTERNAL_DATA_ENABLED, enabled)

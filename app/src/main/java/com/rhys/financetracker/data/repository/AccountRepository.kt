@@ -247,7 +247,11 @@ class AccountRepository @Inject constructor(
 
     suspend fun setArchived(id: Long, archived: Boolean): AppResult<Unit> =
         runCatchingApp("Could not archive this account") {
-            accountDao.setArchived(id, archived, Instant.now().toEpochMilli())
+            val now = Instant.now().toEpochMilli()
+            accountDao.setArchived(id, archived, now)
+            // A put-away account's regular payments stop with it, rather than
+            // carrying on into an account no one sees.
+            if (archived) recurringRuleDao.pauseAllFor(id, now)
         }
 
     /**
@@ -257,6 +261,9 @@ class AccountRepository @Inject constructor(
      */
     suspend fun delete(account: AccountEntity): AppResult<Unit> =
         runCatchingApp("Could not delete this account") {
+            // Standing orders into it would otherwise keep taking money out
+            // of the other account with nowhere for it to go.
+            recurringRuleDao.pauseAllFor(account.id, Instant.now().toEpochMilli())
             accountDao.delete(account)
         }
 

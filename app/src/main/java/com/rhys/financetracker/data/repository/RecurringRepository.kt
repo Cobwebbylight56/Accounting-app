@@ -56,8 +56,9 @@ class RecurringRepository @Inject constructor(
     suspend fun save(rule: RecurringRuleEntity): AppResult<Long> =
         runCatchingApp("Could not save this recurring payment") {
             validate(rule)
+            val stored = if (rule.id == 0L) null else ruleDao.getById(rule.id)
             val prepared = rule.copy(
-                nextDueDate = resolveNextDueDate(rule),
+                nextDueDate = resolveNextDueDate(rule, stored),
                 updatedAt = Instant.now().toEpochMilli(),
             )
             if (prepared.id == 0L) {
@@ -151,12 +152,26 @@ class RecurringRepository @Inject constructor(
     suspend fun setPaused(id: Long, paused: Boolean): AppResult<Unit> =
         runCatchingApp("Could not pause this recurring payment") {
             ruleDao.setPaused(id, paused, Instant.now().toEpochMilli())
+            if (!paused) startFromToday(id)
         }
 
     suspend fun setArchived(id: Long, archived: Boolean): AppResult<Unit> =
         runCatchingApp("Could not archive this recurring payment") {
             ruleDao.setArchived(id, archived, Instant.now().toEpochMilli())
+            if (!archived) startFromToday(id)
         }
+
+    /**
+     * A payment brought back after a pause carries on from today: the months
+     * it was paused never happened, so none of them are filled in.
+     */
+    private suspend fun startFromToday(id: Long) {
+        val rule = ruleDao.getById(id) ?: return
+        val today = DateUtils.today()
+        if (!rule.nextDueDate.isBefore(today)) return
+        val next = RecurrenceCalculator.nextOccurrenceAfter(rule, today.minusDays(1)) ?: return
+        ruleDao.update(rule.copy(nextDueDate = next, updatedAt = Instant.now().toEpochMilli()))
+    }
 
     suspend fun delete(rule: RecurringRuleEntity): AppResult<Unit> =
         runCatchingApp("Could not delete this recurring payment") {
@@ -183,13 +198,19 @@ class RecurringRepository @Inject constructor(
             }
     }
 
-    private fun resolveNextDueDate(rule: RecurringRuleEntity): LocalDate {
+    private fun resolveNextDueDate(rule: RecurringRuleEntity, stored: RecurringRuleEntity?): LocalDate {
         // A brand-new rule starts at its start date; an edited one keeps its
-        // place in the schedule unless the schedule itself has moved past it.
+        // place in the schedule unless the schedule itself changed.
         if (rule.id == 0L) return rule.startDate
         val today = DateUtils.today()
-        if (!rule.nextDueDate.isBefore(rule.startDate)) return rule.nextDueDate
-        return RecurrenceCalculator.nextOccurrenceAfter(rule, today.minusDays(1)) ?: rule.startDate
+        val scheduleChanged = stored != null && (
+            stored.frequency != rule.frequency || stored.interval != rule.interval || stored.startDate != rule.startDate
+            )
+        if (!scheduleChanged && !rule.nextDueDate.isBefore(rule.startDate)) return rule.nextDueDate
+        // The new schedule from after what's already been added (or today),
+        // so nothing goes in twice and no past months are filled in.
+        val after = maxOf(today.minusDays(1), rule.lastGeneratedDate ?: today.minusDays(1))
+        return RecurrenceCalculator.nextOccurrenceAfter(rule, after) ?: rule.startDate
     }
 
     private fun validate(rule: RecurringRuleEntity) {

@@ -25,8 +25,19 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 
 @Singleton
+/** A payment just deleted, with everything that went with it, so Undo brings it all back. */
+data class DeletedPayment(
+    val transaction: TransactionEntity,
+    val parts: List<com.rhys.financetracker.data.local.entity.TransactionSplitEntity>,
+    val receipts: List<com.rhys.financetracker.data.local.entity.ReceiptEntity>,
+    val importEntries: List<com.rhys.financetracker.data.local.entity.ImportBatchEntryEntity>,
+)
+
 class TransactionRepository @Inject constructor(
     private val transactionDao: TransactionDao,
+    private val splitDao: com.rhys.financetracker.data.local.dao.SplitDao,
+    private val receiptDao: com.rhys.financetracker.data.local.dao.ReceiptDao,
+    private val importBatchDao: com.rhys.financetracker.data.local.dao.ImportBatchDao,
 ) {
 
     fun observeRecent(limit: Int = 10): Flow<List<TransactionWithDetails>> =
@@ -201,6 +212,12 @@ class TransactionRepository @Inject constructor(
                     date = onDate,
                     // A copy is never treated as an instance of the original rule.
                     recurringRuleId = null,
+                    // Nor as the statement line it was copied from: with the
+                    // old fingerprint the next statement's line for it would
+                    // be added beside it, counting it twice.
+                    importHash = null,
+                    source = com.rhys.financetracker.domain.model.RecordSource.MANUAL,
+                    isArchived = false,
                     createdAt = Instant.now().toEpochMilli(),
                     updatedAt = Instant.now().toEpochMilli(),
                 ),
@@ -241,6 +258,33 @@ class TransactionRepository @Inject constructor(
     suspend fun restore(transaction: TransactionEntity): AppResult<Long> =
         runCatchingApp("Could not put that entry back") {
             transactionDao.insert(transaction)
+        }
+
+    /**
+     * Deletes a payment, keeping what goes with it — its breakdown, receipt
+     * and import record — so [restore] can bring every part back.
+     */
+    suspend fun deleteForUndo(transaction: TransactionEntity): AppResult<DeletedPayment> =
+        runCatchingApp("Could not delete this transaction") {
+            val kept = DeletedPayment(
+                transaction = transaction,
+                parts = splitDao.getFor(transaction.id),
+                receipts = receiptDao.getFor(transaction.id),
+                importEntries = importBatchDao.entriesFor(transaction.id),
+            )
+            transactionDao.delete(transaction)
+            kept
+        }
+
+    /** Undo for [deleteForUndo]: the payment, its breakdown, receipt and import record. */
+    suspend fun restore(deleted: DeletedPayment): AppResult<Long> =
+        runCatchingApp("Could not put that entry back") {
+            val id = transactionDao.insert(deleted.transaction)
+            if (deleted.parts.isNotEmpty()) splitDao.insertAll(deleted.parts)
+            if (deleted.receipts.isNotEmpty()) receiptDao.insertAll(deleted.receipts)
+            val entries = deleted.importEntries.filter { importBatchDao.getById(it.batchId) != null }
+            if (entries.isNotEmpty()) importBatchDao.insertEntries(entries)
+            id
         }
 
     suspend fun delete(transaction: TransactionEntity): AppResult<Unit> =

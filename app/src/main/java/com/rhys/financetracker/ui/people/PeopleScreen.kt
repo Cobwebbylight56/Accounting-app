@@ -193,7 +193,8 @@ fun PeopleScreen(
         ConfirmDialog(
             title = "Delete this person?",
             message = "Their accounts and payments are kept but will no longer be " +
-                "assigned to anyone.",
+                "assigned to anyone. Their pay history and their part of each budget line " +
+                "are deleted with them — archive them instead to keep those.",
             confirmLabel = "Delete",
             isDestructive = true,
             alternativeLabel = "Archive instead",

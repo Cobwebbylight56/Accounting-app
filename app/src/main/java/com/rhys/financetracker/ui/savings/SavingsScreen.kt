@@ -276,8 +276,8 @@ fun SavingsScreen(
 
     if (contributeTo != 0L) {
         ContributeDialog(
-            onConfirm = { amount ->
-                viewModel.addToGoal(contributeTo, amount)
+            onConfirm = { amount, takeOut ->
+                viewModel.addToGoal(contributeTo, amount, takeOut)
                 contributeTo = 0L
             },
             onDismiss = { contributeTo = 0L },
@@ -394,18 +394,24 @@ private fun GoalCard(
     }
 }
 
-/** Adds to a goal that is tracked by hand rather than linked to an account. */
+/**
+ * Adds to or takes from a goal tracked by hand rather than linked to an
+ * account. Two buttons, not a minus sign: the amount box ignores minus signs,
+ * so "−50" once added £50.
+ */
 @Composable
-private fun ContributeDialog(onConfirm: (String) -> Unit, onDismiss: () -> Unit) {
+private fun ContributeDialog(onConfirm: (amount: String, takeOut: Boolean) -> Unit, onDismiss: () -> Unit) {
     var amount by remember { mutableStateOf("") }
+    val parsed = Money.parseOrNull(amount)
+    val ok = parsed != null && parsed > 0
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Add to this goal") },
+        title = { Text("Add to or take from this goal") },
         text = {
             Column {
                 Text(
-                    text = "Enter an amount to add. Use a minus sign to take money back out.",
+                    text = "Enter the amount, then choose whether it's going in or coming out.",
                     style = MaterialTheme.typography.bodyMedium,
                 )
                 Spacer(Modifier.height(12.dp))
@@ -413,11 +419,15 @@ private fun ContributeDialog(onConfirm: (String) -> Unit, onDismiss: () -> Unit)
                     label = "Amount",
                     value = amount,
                     onValueChange = { amount = it },
+                    error = if (amount.isNotBlank() && !ok) "That isn't an amount" else null,
                 )
             }
         },
         confirmButton = {
-            TextButton(onClick = { onConfirm(amount) }) { Text("Add") }
+            Row {
+                TextButton(enabled = ok, onClick = { onConfirm(amount, true) }) { Text("Take out") }
+                TextButton(enabled = ok, onClick = { onConfirm(amount, false) }) { Text("Add") }
+            }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) { Text("Cancel") }
@@ -474,11 +484,15 @@ fun SavingsEditScreen(
                 onValueChange = { text -> viewModel.update { it.copy(targetText = text) } },
             )
 
-            AmountField(
-                label = "Already saved",
-                value = state.form.startingText,
-                onValueChange = { text -> viewModel.update { it.copy(startingText = text) } },
-            )
+            // A goal on a saver counts what the saver holds; an amount typed
+            // here as well counted it twice.
+            if (state.form.accountId == null) {
+                AmountField(
+                    label = "Already saved",
+                    value = state.form.startingText,
+                    onValueChange = { text -> viewModel.update { it.copy(startingText = text) } },
+                )
+            }
 
             AmountField(
                 label = "Putting by each month",

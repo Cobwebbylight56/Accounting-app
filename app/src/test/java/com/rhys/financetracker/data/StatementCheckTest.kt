@@ -96,4 +96,18 @@ class StatementCheckTest {
         )
         assertEquals(listOf(flipped.id), check.gaps.single().suspectIds)
     }
+
+    @Test
+    fun `a card statement's balance is what's owed, kept below nothing`() {
+        // £50 owed, £20 more spent, so £70 owed, as a card prints it.
+        val check = StatementCheck.of(
+            listOf(
+                line(1, 5_000L, isIn = false, balance = 5_000L),
+                line(3, 2_000L, isIn = false, balance = 7_000L),
+            ),
+            owedAccount = true,
+        )
+        assertTrue(check.gaps.isEmpty())
+        assertEquals(-7_000L, check.endBalanceMinor)
+    }
 }

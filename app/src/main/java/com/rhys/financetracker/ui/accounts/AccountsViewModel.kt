@@ -304,7 +304,10 @@ class AccountEditViewModel @Inject constructor(
                         }
                     }
                 }
-            val entity = AccountEntity(
+            // Editing keeps what the form doesn't show — archived, its place in
+            // the list, when it was made — rather than resetting it.
+            val stored = if (accountId == Routes.NEW_ID) null else accountRepository.get(accountId)
+            val entity = (stored ?: AccountEntity(name = name, type = current.type, personId = ownerId, colorHex = current.colorHex)).copy(
                 id = if (accountId == Routes.NEW_ID) 0L else accountId,
                 name = name,
                 type = current.type,

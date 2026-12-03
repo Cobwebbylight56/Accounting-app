@@ -53,6 +53,14 @@ class UntilPaydayTest {
     }
 
     @Test
+    fun `child benefit coming in isn't payday`() {
+        val benefit = rule("Child Benefit", 10_260, 12, TransactionType.INCOME)
+            .copy(paymentKind = com.rhys.financetracker.domain.model.PaymentKind.MONEY_IN)
+        val left = UntilPayday.of(rules + benefit, setOf(current), availableMinor = 64_000, today = today)
+        assertEquals(LocalDate.of(2026, 10, 28), left.payday)
+    }
+
+    @Test
     fun `without a wage it runs to the end of the month`() {
         val left = UntilPayday.of(rules.drop(1), setOf(current), availableMinor = 64_000, today = today)
         assertNull(left.payday)

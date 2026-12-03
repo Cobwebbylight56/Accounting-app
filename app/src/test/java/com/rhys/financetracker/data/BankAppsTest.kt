@@ -56,6 +56,15 @@ class BankAppsBorrowingTest {
     }
 
     @Test
+    fun `a shop sharing a word with a lender is still a shop`() {
+        val amex = BankApps.BorrowingOption(5, "American Express", "credit card")
+        val withAmex = all + amex
+        assertNull(BankApps.pickBorrowing(null, "AMERICAN GOLF", withAmex, fromAccountId = 1))
+        assertEquals(5L, BankApps.pickBorrowing(null, "AMERICAN EXPRESS", withAmex, fromAccountId = 1))
+        assertEquals(5L, BankApps.pickBorrowing(null, "AMEX PAYMENT", withAmex, fromAccountId = 1))
+    }
+
+    @Test
     fun `shopping is not paying off a shop's card`() {
         assertNull(BankApps.pickBorrowing(null, "TESCO STORES 3012", all, fromAccountId = 1))
         // Klarna's own alert, already in the Klarna account, is a purchase.

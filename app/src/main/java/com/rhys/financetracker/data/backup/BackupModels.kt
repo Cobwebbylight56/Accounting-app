@@ -16,6 +16,9 @@ package com.rhys.financetracker.data.backup
 object BackupFormat {
     const val FORMAT_VERSION = 1
     const val FILE_PREFIX = "finance-tracker-backup"
+
+    /** Automatic backups: only these are ever deleted to make room. */
+    const val AUTO_FILE_PREFIX = "finance-tracker-auto-backup"
     const val FILE_EXTENSION = "json"
     const val MIME_TYPE = "application/json"
 

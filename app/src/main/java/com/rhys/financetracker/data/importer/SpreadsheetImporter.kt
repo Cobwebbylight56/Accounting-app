@@ -247,6 +247,13 @@ class SpreadsheetImporter @Inject constructor(
                     ?.takeIf { it.isNotBlank() } ?: mapping.defaultPersonName,
                 accountName = accountColumn?.let { sheet.cell(row, it) }?.trim()
                     ?.takeIf { it.isNotBlank() } ?: mapping.defaultAccountName,
+                // The account chosen for the whole file, by id: two people can
+                // each have a "Current account", and a name alone once filed
+                // one person's statement on the other's. A row naming its own
+                // account (a household sheet) still goes by that name.
+                accountId = mapping.defaultAccountId.takeIf {
+                    accountColumn?.let { column -> sheet.cell(row, column) }?.trim().isNullOrBlank()
+                },
                 categoryName = categoryColumn?.let { sheet.cell(row, it) }?.trim()
                     ?.takeIf { it.isNotBlank() } ?: mapping.defaultCategoryName,
                 notes = notesColumn?.let { sheet.cell(row, it) }?.trim()?.takeIf { it.isNotBlank() },

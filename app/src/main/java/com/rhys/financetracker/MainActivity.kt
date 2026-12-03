@@ -75,7 +75,10 @@ class MainActivity : FragmentActivity() {
         super.onCreate(savedInstanceState)
 
         appLockManager.attach(lifecycleScope)
-        incomingFile.value = fileFrom(intent)
+        // Only a fresh launch: when Android rebuilds the activity (text size
+        // changed, or brought back after being closed in the background) the
+        // file was already handled, and opening it again would add it twice.
+        if (savedInstanceState == null) incomingFile.value = fileFrom(intent)
         // Only once each time the app starts: not after rotating, not when
         // Android brings it back, not for a second window opened to import a
         // statement, and not when the app was opened with a statement at all
@@ -95,6 +98,10 @@ class MainActivity : FragmentActivity() {
             var whatsNew by remember { mutableStateOf<List<ReleaseNotes.Release>?>(null) }
             LaunchedEffect(Unit) { whatsNew = whatsNewToShow() }
             val whatsNewShowing = whatsNew?.isNotEmpty() == true
+            // Kept outside the lock, so locking and unlocking come back to the
+            // same screen — a receipt half-scanned, a form half-filled —
+            // rather than starting again at Home.
+            val navController = androidx.navigation.compose.rememberNavController()
 
             FinanceTrackerTheme(
                 themeMode = settings.themeMode,
@@ -140,6 +147,7 @@ class MainActivity : FragmentActivity() {
                                         (introPlaying || whatsNew == null || whatsNewShowing),
                                 ) {
                                     FinanceNavHost(
+                                        navController = navController,
                                         onShareFile = ::shareFile,
                                         // Consumed once, so returning to the app later
                                         // does not re-open the same statement.

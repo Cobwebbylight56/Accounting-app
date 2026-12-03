@@ -168,16 +168,31 @@ class SettingsViewModel @Inject constructor(
         }
     }
 
+    /** A copy from before the last restore is there to go back to. */
+    val canUndoRestore = MutableStateFlow(backupManager.canUndoRestore())
+
     fun confirmRestore() {
         val uri = pendingRestoreUri.value ?: return
         pendingRestore.value = null
         pendingRestoreUri.value = null
         busy {
-            when (val result = backupManager.restore(uri)) {
-                is AppResult.Success -> result.data.describe()
+            val said = when (val result = backupManager.restore(uri)) {
+                is AppResult.Success -> result.data.describe() + " What was here before is kept — \"Undo the restore\" puts it back."
                 is AppResult.Failure -> result.message
             }
+            canUndoRestore.value = backupManager.canUndoRestore()
+            said
         }
+    }
+
+    /** Puts back what the app held before the last restore. */
+    fun undoRestore() = busy {
+        val said = when (val result = backupManager.undoRestore()) {
+            is AppResult.Success -> "Put back as it was before the restore"
+            is AppResult.Failure -> result.message
+        }
+        canUndoRestore.value = backupManager.canUndoRestore()
+        said
     }
 
     fun cancelRestore() {
@@ -190,9 +205,17 @@ class SettingsViewModel @Inject constructor(
         workScheduler.scheduleBackup(enabled)
     }
 
-    fun setAutoBackupFolder(uri: Uri?) = launch {
-        settingsRepository.setAutoBackupFolderUri(uri?.toString())
-        message.value = if (uri == null) "Backup folder cleared" else "Backup folder set"
+    /**
+     * A folder chosen for automatic backups. With [turnOn] (the switch was
+     * flipped before there was a folder) automatic backup starts too.
+     */
+    fun setAutoBackupFolder(uri: Uri, turnOn: Boolean = false) = launch {
+        settingsRepository.setAutoBackupFolderUri(uri.toString())
+        if (turnOn) {
+            settingsRepository.setAutoBackupEnabled(true)
+            workScheduler.scheduleBackup(true)
+        }
+        message.value = if (turnOn) "Automatic backup is on — the first one is made tonight" else "Backup folder set"
     }
 
     fun setAutoBackupKeep(count: Int) = launch { settingsRepository.setAutoBackupKeep(count) }

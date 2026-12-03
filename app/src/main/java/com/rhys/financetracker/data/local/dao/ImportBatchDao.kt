@@ -13,6 +13,19 @@ import kotlinx.coroutines.flow.Flow
 @Dao
 interface ImportBatchDao {
 
+    /** Every import, so a restore can keep the ones whose account came back. */
+    @Query("SELECT * FROM import_batches")
+    suspend fun getAll(): List<ImportBatchEntity>
+
+    @Query("SELECT * FROM import_batch_entries")
+    suspend fun getAllEntries(): List<ImportBatchEntryEntity>
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertAll(batches: List<ImportBatchEntity>)
+
+    @Query("SELECT * FROM import_batch_entries WHERE transaction_id = :transactionId")
+    suspend fun entriesFor(transactionId: Long): List<ImportBatchEntryEntity>
+
     /** An account's imports, newest first, with how many of their payments are still there. */
     @Query(
         """

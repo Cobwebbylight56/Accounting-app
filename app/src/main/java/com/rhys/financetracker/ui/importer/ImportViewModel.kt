@@ -954,7 +954,10 @@ data class ImportState(
      * Whether the whole statement was read: its rows checked against its own
      * running balance. See [StatementCheck].
      */
-    val check: StatementCheck get() = StatementCheck.of(candidates)
+    val check: StatementCheck get() = StatementCheck.of(
+        candidates,
+        owedAccount = chosenAccount?.holding == com.rhys.financetracker.domain.model.Holding.OWED,
+    )
 
     /** How many rows move money between the person's own accounts. */
     val moveCount: Int

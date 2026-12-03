@@ -1116,6 +1116,8 @@ interface TransactionDao {
         UPDATE transactions SET category_id = :savingsCategoryId, updated_at = :updatedAt
         WHERE account_id = :accountId
           AND type IN ('INCOME', 'EXPENSE')
+          AND category_by_user = 0
+          AND is_archived = 0
           AND (category_id IS NULL OR category_id NOT IN (
                 SELECT id FROM categories
                 WHERE kind = 'SAVING' OR LOWER(name) LIKE '%interest%'))

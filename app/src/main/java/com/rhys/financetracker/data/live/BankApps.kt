@@ -89,20 +89,31 @@ object BankApps {
             options.firstOrNull { it.kind == kind && kind in it.name.lowercase() }?.let { return it.id }
             options.firstOrNull { it.kind == kind }?.let { return it.id }
         }
-        val lenders = wordsOf(payee).filter { it in LENDERS }
+        // Whole names, not single words: "American Golf" isn't American
+        // Express, and "Capital" on its own could be anything.
+        val said = " " + wordsOf(payee).joinToString(" ") + " "
+        val lenders = LENDERS.filter { (names, _) -> names.any { " $it " in said } }
         if (lenders.isEmpty()) return null
-        return options.firstOrNull { option -> wordsOf(option.name).any { it in lenders } }?.id
+        return options.firstOrNull { option ->
+            val name = " " + wordsOf(option.name).joinToString(" ") + " "
+            lenders.any { (names, _) -> names.any { " $it " in name } }
+        }?.id
     }
 
     private fun wordsOf(text: String): Set<String> =
         text.lowercase().split(Regex("""[^a-z0-9]+""")).filter { it.isNotBlank() }.toSet()
 
-    /** Card, pay-later and loan companies, as they appear in a payee or account name. */
-    private val LENDERS = setOf(
-        "klarna", "clearpay", "laybuy", "zilch", "barclaycard", "amex", "american", "capital", "vanquis",
-        "aqua", "mbna", "tymit", "newday", "marbles", "fluid", "jaja", "zopa", "novuna", "creation",
-        "moneybarn", "blackhorse", "santanderconsumer",
-    )
+    /**
+     * Card, pay-later and loan companies, by the names they go by in a payee
+     * or account name (each set is one company).
+     */
+    private val LENDERS: List<Pair<List<String>, Unit>> = listOf(
+        listOf("klarna"), listOf("clearpay"), listOf("laybuy"), listOf("zilch"), listOf("barclaycard"),
+        listOf("amex", "american express"), listOf("capital one"), listOf("vanquis"), listOf("aqua card", "aqua credit"),
+        listOf("mbna"), listOf("tymit"), listOf("newday"), listOf("marbles card", "marbles credit"),
+        listOf("fluid card", "fluid credit"), listOf("jaja"), listOf("zopa"), listOf("novuna"), listOf("creation finance"),
+        listOf("moneybarn"), listOf("black horse", "blackhorse"), listOf("santander consumer", "santanderconsumer"),
+    ).map { it to Unit }
 
     /** The bank behind [app], when it is one of the known ones. */
     fun bankName(app: String): String? = KNOWN[app]

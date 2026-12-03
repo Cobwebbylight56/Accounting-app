@@ -26,8 +26,9 @@ import org.json.JSONObject
  * those apps are installed, which is how "cloud backup" is supported without
  * the app holding anyone's cloud credentials.
  *
- * A restore **replaces** the current data.  A safety copy is taken first, so a
- * restore of the wrong file is recoverable.
+ * A restore **replaces** the current data.  A safety copy of what was there
+ * is written into the app's own storage first, so a restore of the wrong file
+ * can be undone ([undoRestore]).
  */
 @Singleton
 class BackupManager @Inject constructor(
@@ -35,6 +36,7 @@ class BackupManager @Inject constructor(
     private val database: AppDatabase,
     private val serializer: BackupSerializer,
     private val seedRepository: SeedRepository,
+    private val settingsRepository: com.rhys.financetracker.data.prefs.SettingsRepository,
     @com.rhys.financetracker.di.IoDispatcher private val ioDispatcher: CoroutineDispatcher,
 ) {
 
@@ -43,8 +45,16 @@ class BackupManager @Inject constructor(
             DateTimeFormatter.ofPattern("yyyy-MM-dd-HHmm")
     }
 
-    /** Builds the backup document. Public so tests can inspect it without touching files. */
+    /**
+     * Builds the backup document. Public so tests can inspect it without
+     * touching files. Read in one transaction, so a payment saved while the
+     * 2am backup runs can't leave a row pointing at an account the file lacks.
+     */
     suspend fun buildBackupJson(): JSONObject = withContext(ioDispatcher) {
+        database.withTransaction { buildBackupJsonNow() }
+    }
+
+    private suspend fun buildBackupJsonNow(): JSONObject =
         JSONObject().apply {
             put(BackupFormat.KEY_FORMAT_VERSION, BackupFormat.FORMAT_VERSION)
             put(BackupFormat.KEY_APP_VERSION, BuildConfig.VERSION_NAME)
@@ -126,7 +136,6 @@ class BackupManager @Inject constructor(
                 ),
             )
         }
-    }
 
     /** Writes a backup to a single file the user picked with the system chooser. */
     suspend fun backupToFile(uri: Uri): AppResult<BackupResult> = withContext(ioDispatcher) {
@@ -159,14 +168,20 @@ class BackupManager @Inject constructor(
                     error("The app no longer has permission to write to the backup folder")
                 }
 
-                val fileName = suggestedFileName()
+                // Built before any file exists, so a failure leaves nothing behind.
+                val text = buildBackupJson().toString()
+                val fileName = suggestedFileName(auto = true)
                 val file = folder.createFile(BackupFormat.MIME_TYPE, fileName)
                     ?: error("The backup file could not be created")
-
-                val text = buildBackupJson().toString()
-                context.contentResolver.openOutputStream(file.uri)
-                    ?.use { it.write(text.toByteArray(Charsets.UTF_8)) }
-                    ?: error("The backup file could not be written")
+                val written = runCatching {
+                    context.contentResolver.openOutputStream(file.uri)
+                        ?.use { it.write(text.toByteArray(Charsets.UTF_8)) } != null
+                }.getOrDefault(false)
+                if (!written) {
+                    // A half-written file would push a good backup out when pruning.
+                    runCatching { file.delete() }
+                    error("The backup file could not be written")
+                }
 
                 pruneOldBackups(folder, keepCount)
 
@@ -205,6 +220,29 @@ class BackupManager @Inject constructor(
     suspend fun restore(uri: Uri): AppResult<RestoreResult> = withContext(ioDispatcher) {
         runCatchingApp("Could not restore that backup") {
             val json = readJson(uri)
+            // What's there now, kept so the restore can be undone.
+            safetyFile().writeText(buildBackupJson().toString(), Charsets.UTF_8)
+            restoreJson(json)
+        }
+    }
+
+    /** Whether there's a copy from before the last restore to go back to. */
+    fun canUndoRestore(): Boolean = safetyFile().let { it.exists() && it.length() > 0 }
+
+    /** Puts back what the app held before the last restore. */
+    suspend fun undoRestore(): AppResult<RestoreResult> = withContext(ioDispatcher) {
+        runCatchingApp("Could not put the earlier data back") {
+            val file = safetyFile()
+            if (!file.exists()) error("There's nothing to put back")
+            val result = restoreJson(JSONObject(file.readText(Charsets.UTF_8)))
+            file.delete()
+            result
+        }
+    }
+
+    private fun safetyFile() = java.io.File(context.filesDir, "before-restore.json")
+
+    private suspend fun restoreJson(json: JSONObject): RestoreResult {
             val formatVersion = json.optInt(BackupFormat.KEY_FORMAT_VERSION, 0)
             if (formatVersion > BackupFormat.FORMAT_VERSION) {
                 error(
@@ -222,9 +260,13 @@ class BackupManager @Inject constructor(
             val legacyCashIds = serializer.readArray(accountsJson) { item ->
                 item.optLong("id", 0L).takeIf { serializer.isLegacyCashAccount(item) }
             }.filterNotNull().toSet()
-            val categories = serializer.readArray(
-                json.optJSONArray(BackupFormat.KEY_CATEGORIES),
-                serializer::categoryFromJson,
+            // Groups before what's in them: each category's parent must already
+            // be there when it goes in, whatever order they were sorted in.
+            val categories = parentsFirst(
+                serializer.readArray(
+                    json.optJSONArray(BackupFormat.KEY_CATEGORIES),
+                    serializer::categoryFromJson,
+                ),
             )
             // A backup from before the cash pot stored it as accounts; those
             // are turned into pot entries the same way upgrading does.
@@ -301,6 +343,16 @@ class BackupManager @Inject constructor(
                 error("That file does not look like a Finance Tracker backup")
             }
 
+            // What isn't in a backup — receipts, import history, receipt items
+            // learned — kept wherever what it belongs to comes back the same.
+            val accountsBefore = database.accountDao().getAll().associate { it.id to (it.name to it.personId) }
+            val paymentsBefore = database.transactionDao().getAll().associate { it.id to (it.amountMinor to it.date) }
+            val categoriesBefore = database.categoryDao().getAll().associate { it.id to it.name }
+            val receiptsBefore = database.receiptDao().getAll()
+            val batchesBefore = database.importBatchDao().getAll()
+            val entriesBefore = database.importBatchDao().getAllEntries()
+            val itemsBefore = database.splitDao().itemChoices()
+
             // The whole restore runs inside one database transaction, so a
             // failure halfway through rolls back rather than leaving a mixture
             // of the old data and the new.  `withTransaction` is the suspend-safe
@@ -335,13 +387,33 @@ class BackupManager @Inject constructor(
                 database.budgetDao().insertLines(budgetLines)
                 database.budgetDao().insertChanges(budgetChanges)
                 database.budgetDao().insertShares(budgetShares)
+
+                val samePayment = transactions.filter { paymentsBefore[it.id] == (it.amountMinor to it.date) }.map { it.id }.toSet()
+                val sameAccount = accounts.filter { accountsBefore[it.id] == (it.name to it.personId) }.map { it.id }.toSet()
+                val sameCategory = categories.filter { categoriesBefore[it.id] == it.name }.map { it.id }.toSet()
+                database.receiptDao().insertAll(receiptsBefore.filter { it.transactionId in samePayment })
+                val batches = batchesBefore.filter { it.accountId in sameAccount }
+                database.importBatchDao().insertAll(batches)
+                val batchIds = batches.map { it.id }.toSet()
+                database.importBatchDao().insertEntries(
+                    entriesBefore.filter { it.batchId in batchIds && it.transactionId in samePayment },
+                )
+                database.splitDao().rememberItems(itemsBefore.filter { it.categoryId in sameCategory })
             }
+
+            // Settings that point at an account by its number: kept only where
+            // that number is still the same account, so a card's alerts never
+            // land on someone else's account after a restore.
+            val changedAccounts = accountsBefore.keys.filter { id ->
+                accounts.firstOrNull { it.id == id }?.let { it.name to it.personId } != accountsBefore[id]
+            }.toSet()
+            settingsRepository.forgetAccounts(changedAccounts)
 
             // A backup from before categories existed would leave the app
             // without any; re-seed defaults if so.
             seedRepository.seedIfEmpty()
 
-            RestoreResult(
+            return RestoreResult(
                 peopleRestored = people.size,
                 accountsRestored = accounts.size,
                 categoriesRestored = categories.size,
@@ -349,11 +421,11 @@ class BackupManager @Inject constructor(
                 recurringRestored = rules.size,
                 goalsRestored = goals.size,
             )
-        }
     }
 
-    fun suggestedFileName(): String =
-        "${BackupFormat.FILE_PREFIX}-${LocalDateTime.now().format(FILE_TIMESTAMP)}" +
+    /** A manual backup's name; an automatic one's has its own prefix, so pruning never touches the manual ones. */
+    fun suggestedFileName(auto: Boolean = false): String =
+        "${if (auto) BackupFormat.AUTO_FILE_PREFIX else BackupFormat.FILE_PREFIX}-${LocalDateTime.now().format(FILE_TIMESTAMP)}" +
             ".${BackupFormat.FILE_EXTENSION}"
 
     private fun readJson(uri: Uri): JSONObject {
@@ -365,11 +437,39 @@ class BackupManager @Inject constructor(
             .getOrElse { error("That file is not a valid backup") }
     }
 
-    /** Keeps the newest [keepCount] backups in [folder] and deletes the rest. */
+    /**
+     * Keeps the newest [keepCount] automatic backups in [folder] and deletes
+     * the older ones. Only automatic ones that hold something count: an empty
+     * file never pushes a good backup out, and backups saved by hand are left alone.
+     */
     private fun pruneOldBackups(folder: DocumentFile, keepCount: Int) {
         val backups = folder.listFiles()
-            .filter { it.name?.startsWith(BackupFormat.FILE_PREFIX) == true }
+            .filter { it.name?.startsWith(BackupFormat.AUTO_FILE_PREFIX) == true && it.length() > 0 }
             .sortedByDescending { it.lastModified() }
         backups.drop(keepCount.coerceAtLeast(1)).forEach { runCatching { it.delete() } }
     }
+}
+
+/**
+ * [categories] with every group before what's in it. A parent missing
+ * from the file leaves its category at the top level rather than failing
+ * the whole restore.
+ */
+internal fun parentsFirst(
+    categories: List<com.rhys.financetracker.data.local.entity.CategoryEntity>,
+): List<com.rhys.financetracker.data.local.entity.CategoryEntity> {
+    val ids = categories.map { it.id }.toSet()
+    val fixed = categories.map { if (it.parentId != null && it.parentId !in ids) it.copy(parentId = null) else it }
+    val byId = fixed.associateBy { it.id }
+    fun depth(category: com.rhys.financetracker.data.local.entity.CategoryEntity): Int {
+        var d = 0
+        var at = category.parentId
+        val seen = mutableSetOf(category.id)
+        while (at != null && seen.add(at) && d < 50) {
+            d++
+            at = byId[at]?.parentId
+        }
+        return d
+    }
+    return fixed.sortedBy(::depth)
 }

@@ -141,7 +141,12 @@ class BackupWorker @AssistedInject constructor(
     override suspend fun doWork(): Result {
         val settings = settingsRepository.settings.first()
         if (!settings.autoBackupEnabled) return Result.success()
-        val folder = settings.autoBackupFolderUri ?: return Result.success()
+        val folder = settings.autoBackupFolderUri
+        if (folder == null) {
+            // On but with nowhere to go: say so rather than quietly doing nothing.
+            notifier.notifyBackup(success = false, detail = "No backup folder is chosen — choose one in Settings → Backup and restore")
+            return Result.success()
+        }
 
         return when (val result = backupManager.backupToFolder(folder, settings.autoBackupKeep)) {
             is com.rhys.financetracker.core.result.AppResult.Success -> {
@@ -150,10 +155,12 @@ class BackupWorker @AssistedInject constructor(
                 Result.success()
             }
             is com.rhys.financetracker.core.result.AppResult.Failure -> {
-                notifier.notifyBackup(success = false, detail = result.message)
                 // Transient problems (the folder is on a card that is not
-                // mounted) are worth retrying; the next daily run will try again.
-                Result.retry()
+                // mounted) are worth one retry; a folder gone or no longer
+                // allowed won't come back by retrying, so say so once.
+                val permanent = result.message.contains("no longer", ignoreCase = true)
+                if (permanent || runAttemptCount == 0) notifier.notifyBackup(success = false, detail = result.message)
+                if (permanent || runAttemptCount >= 2) Result.failure() else Result.retry()
             }
         }
     }

@@ -78,7 +78,8 @@ class GetSetUpViewModel @Inject constructor(
             SetupStep(SetupStep.Step.ACCOUNTS, accounts.isNotEmpty()),
             SetupStep(SetupStep.Step.STATEMENT, statementRows > 0),
             SetupStep(SetupStep.Step.LIVE, settings.liveAlerts),
-            SetupStep(SetupStep.Step.BACKUP, settings.lastBackupAt != null || settings.autoBackupEnabled),
+            // Done once a backup has really been written, not when the switch is on.
+            SetupStep(SetupStep.Step.BACKUP, settings.lastBackupAt != null),
         )
         if (settings.setupChecklistHidden || steps.all { it.done }) emptyList() else steps
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())

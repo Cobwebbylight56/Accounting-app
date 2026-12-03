@@ -125,7 +125,9 @@ class DashboardViewModel @Inject constructor(
         accountRepository.observeWithBalances(),
     ) { s, list ->
         val now = System.currentTimeMillis()
-        s.backupReminder && list.isNotEmpty() && !s.autoBackupEnabled &&
+        // By when a backup was last written: an automatic backup that's on
+        // but never runs mustn't silence the reminder.
+        s.backupReminder && list.isNotEmpty() &&
             (s.lastBackupAt == null || now - s.lastBackupAt > BACKUP_NUDGE_AFTER_MS) &&
             (s.backupNudgeSnoozedUntil == null || now > s.backupNudgeSnoozedUntil)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)

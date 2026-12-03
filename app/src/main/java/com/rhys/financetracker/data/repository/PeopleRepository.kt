@@ -68,6 +68,12 @@ class PeopleRepository @Inject constructor(
                 original.copy(
                     id = 0L,
                     name = uniqueName(original.name),
+                    // A copy is someone new: never the joint household (which
+                    // can't then be deleted), and never recognised by the
+                    // original's name on statements.
+                    isShared = false,
+                    statementNames = null,
+                    isArchived = false,
                     createdAt = Instant.now().toEpochMilli(),
                     updatedAt = Instant.now().toEpochMilli(),
                 ),

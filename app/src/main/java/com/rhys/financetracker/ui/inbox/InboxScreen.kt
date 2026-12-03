@@ -257,7 +257,7 @@ class InboxViewModel @Inject constructor(
                 )
             }
             val now = System.currentTimeMillis()
-            val backupDue = settings.backupReminder && balances.isNotEmpty() && !settings.autoBackupEnabled &&
+            val backupDue = settings.backupReminder && balances.isNotEmpty() &&
                 (settings.lastBackupAt == null || now - settings.lastBackupAt > BACKUP_AFTER_MS) &&
                 (settings.backupNudgeSnoozedUntil == null || now > settings.backupNudgeSnoozedUntil)
             if (backupDue) {

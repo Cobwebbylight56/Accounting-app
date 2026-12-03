@@ -237,6 +237,8 @@ object BankAlertParser {
         SECURITY,
         Regex("""\b(will be|is due|are due|due on|due tomorrow|upcoming|scheduled|reminder|going to|tomorrow|requested|requesting|request)\b"""),
         Regex("""\b(statement is ready|balance update|daily balance|low balance)\b"""),
+        // Not settled yet, or undone: the real payment (or none) comes later.
+        Regex("""\b(pending|on hold|returned unpaid|was returned|been returned|reversed|on its way)\b"""),
     )
 
     private val MONEY_IN = listOf(

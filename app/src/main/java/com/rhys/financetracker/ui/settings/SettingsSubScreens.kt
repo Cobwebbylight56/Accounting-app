@@ -31,6 +31,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -429,9 +430,13 @@ fun BackupSettingsScreen(
         contract = ActivityResultContracts.OpenDocument(),
     ) { uri -> uri?.let(viewModel::inspectBackup) }
 
+    // Turning automatic backup on with no folder asks for one first; it only
+    // comes on once there's somewhere for it to go.
+    var turnOnAfterFolder by remember { mutableStateOf(false) }
     val chooseFolder = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocumentTree(),
     ) { uri ->
+        // Backing out of the picker keeps the folder already chosen.
         if (uri != null) {
             // Persist the grant, otherwise the automatic backup loses access as
             // soon as the app is restarted.
@@ -439,9 +444,11 @@ fun BackupSettingsScreen(
                 uri,
                 Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION,
             )
+            viewModel.setAutoBackupFolder(uri, turnOn = turnOnAfterFolder)
         }
-        viewModel.setAutoBackupFolder(uri)
+        turnOnAfterFolder = false
     }
+    val canUndoRestore by viewModel.canUndoRestore.collectAsState()
 
     SettingsSubScreen("Backup and restore", onBack, snackbarHostState) {
         SettingsGroupHeader("Manual backup")
@@ -455,13 +462,34 @@ fun BackupSettingsScreen(
             subtitle = "Replaces everything currently in the app",
             onClick = { openBackup.launch(arrayOf(BackupFormat.MIME_TYPE, "application/*")) },
         )
+        if (canUndoRestore) {
+            SettingsItem(
+                title = "Undo the restore",
+                subtitle = "Puts back what the app held before the last restore",
+                onClick = viewModel::undoRestore,
+            )
+        }
 
         SettingsGroupHeader("Automatic backup")
+        val noFolder = state.settings.autoBackupFolderUri == null
         SettingsSwitch(
             title = "Back up automatically",
-            subtitle = "Once a day, while charging and on a good connection",
-            checked = state.settings.autoBackupEnabled,
-            onCheckedChange = viewModel::setAutoBackupEnabled,
+            subtitle = when {
+                state.settings.autoBackupEnabled && noFolder -> "Not backing up — choose a folder below"
+                state.settings.lastBackupAt != null -> "Once a day, while charging. Last backup " +
+                    java.time.Instant.ofEpochMilli(state.settings.lastBackupAt!!).atZone(java.time.ZoneId.systemDefault())
+                        .format(java.time.format.DateTimeFormatter.ofPattern("d MMM, HH:mm", java.util.Locale.UK))
+                else -> "Once a day, while charging. No backup made yet"
+            },
+            checked = state.settings.autoBackupEnabled && !noFolder,
+            onCheckedChange = { on ->
+                if (on && noFolder) {
+                    turnOnAfterFolder = true
+                    chooseFolder.launch(null)
+                } else {
+                    viewModel.setAutoBackupEnabled(on)
+                }
+            },
         )
         SettingsItem(
             title = "Backup folder",
@@ -497,8 +525,9 @@ fun BackupSettingsScreen(
                     Text(summary.describe())
                     Spacer(Modifier.height(8.dp))
                     Text(
-                        text = "Everything currently in the app will be replaced. Take a " +
-                            "backup first if you are not sure.",
+                        text = "Everything currently in the app will be replaced by this backup. " +
+                            "A copy of what's here now is kept, so \"Undo the restore\" can put it back. " +
+                            "Receipt pictures and import history stay only for payments that are still the same.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.error,
                     )

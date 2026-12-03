@@ -70,13 +70,14 @@ class SavingsViewModel @Inject constructor(
 
     fun duplicate(id: Long) = act { savingsRepository.duplicate(id) }
 
-    fun addToGoal(id: Long, amountText: String) {
-        val amount = Money.parseOrNull(amountText)
-        if (amount == null) {
+    /** Puts [amountText] into goal [id], or takes it out with [takeOut]. */
+    fun addToGoal(id: Long, amountText: String, takeOut: Boolean = false) {
+        val amount = Money.parseOrNull(amountText)?.let { kotlin.math.abs(it) }
+        if (amount == null || amount == 0L) {
             message.value = "Enter a valid amount"
             return
         }
-        act { savingsRepository.adjustBalance(id, amount) }
+        act { savingsRepository.adjustBalance(id, if (takeOut) -amount else amount) }
     }
 
     fun delete(id: Long) {
@@ -185,7 +186,8 @@ class SavingsEditViewModel @Inject constructor(
                 id = if (goalId == Routes.NEW_ID) 0L else goalId,
                 name = current.name.trim(),
                 targetAmountMinor = Money.parseOrNull(current.targetText) ?: 0L,
-                manualAdjustmentMinor = Money.parseOrNull(current.startingText) ?: 0L,
+                // Linked to an account, the account's balance is what's saved.
+                manualAdjustmentMinor = if (current.accountId != null) 0L else Money.parseOrNull(current.startingText) ?: 0L,
                 monthlyContributionMinor = Money.parseOrNull(current.monthlyText) ?: 0L,
                 targetDate = current.targetDate,
                 startDate = current.startDate,

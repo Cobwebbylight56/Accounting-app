@@ -189,4 +189,12 @@ class BankAlertParserTest {
         assertEquals(false, BankAlertParser.isSecurityMessage("Monzo", "You spent £4.20 at Pret"))
         assertNull(BankAlertParser.parse("Barclays", "Use one-time passcode 482913 to pay £45.00"))
     }
+
+    @Test
+    fun `money not settled yet or undone isn't a payment`() {
+        assertNull(BankAlertParser.parse("Lloyds", "Pending transaction of £100.00 at SHELL"))
+        assertNull(BankAlertParser.parse("Nationwide", "Your payment of £30.00 to EE was returned unpaid"))
+        assertNull(BankAlertParser.parse("Monzo", "Your refund of £20.00 is on its way"))
+        assertNull(BankAlertParser.parse("Barclays", "£45.00 is on hold at HOTEL"))
+    }
 }

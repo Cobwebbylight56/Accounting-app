@@ -12,6 +12,16 @@ import kotlinx.coroutines.flow.Flow
 @Dao
 interface ReceiptDao {
 
+    /** Every receipt, so a restore can keep the ones whose payment came back. */
+    @Query("SELECT * FROM receipts")
+    suspend fun getAll(): List<ReceiptEntity>
+
+    @Insert(onConflict = androidx.room.OnConflictStrategy.IGNORE)
+    suspend fun insertAll(receipts: List<ReceiptEntity>)
+
+    @Query("SELECT * FROM receipts WHERE transaction_id = :transactionId")
+    suspend fun getFor(transactionId: Long): List<ReceiptEntity>
+
     @Insert
     suspend fun insert(receipt: ReceiptEntity): Long
 

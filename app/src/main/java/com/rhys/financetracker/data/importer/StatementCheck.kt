@@ -52,7 +52,17 @@ data class StatementCheck(
          * Checks [candidates] in statement order. Newest-first files are
          * turned round first, so the running balance reads forwards.
          */
-        fun of(candidates: List<ImportCandidate>): StatementCheck {
+        fun of(candidates: List<ImportCandidate>, owedAccount: Boolean = false): StatementCheck {
+            if (!owedAccount) return read(candidates, owedBalances = false)
+            // A card or loan statement prints what's owed as a plain figure;
+            // the app keeps owed money below nothing. Read whichever way the
+            // rows add up, preferring "owed" when both do.
+            val asOwed = read(candidates, owedBalances = true)
+            val asHeld = read(candidates, owedBalances = false)
+            return if (asHeld.gaps.size < asOwed.gaps.size) asHeld else asOwed
+        }
+
+        private fun read(candidates: List<ImportCandidate>, owedBalances: Boolean): StatementCheck {
             val rows = candidates.filter {
                 it.isImportable && it.target == ImportTarget.TRANSACTION
             }
@@ -78,7 +88,7 @@ data class StatementCheck(
                 val date = row.dateIso?.let(DateUtils::parseIsoOrNull)
                 since += signed(row)
                 window += row
-                val balance = row.balanceMinor
+                val balance = row.balanceMinor?.let { if (owedBalances) -it else it }
                 if (balance != null) {
                     seen++
                     if (lastBalance == null) {

@@ -45,7 +45,14 @@ data class UntilPayday(
             today: LocalDate,
         ): UntilPayday {
             val running = rules.filter { !it.isPaused && !it.isArchived }
-            val wages = running.filter { it.type == TransactionType.INCOME && isWage(it) && it.accountId in spendAccountIds }
+            val income = running.filter { it.type == TransactionType.INCOME && it.accountId in spendAccountIds }
+            // A wage marked as one; failing that, the big regular money in.
+            // Child Benefit or a small transfer coming in isn't payday.
+            val marked = income.filter { it.notes == SpreadsheetImporter.WAGE_MARKER }
+            val biggest = income.filter { it.paymentKind == PaymentKind.MONEY_IN }.maxOfOrNull { it.amountMinor } ?: 0L
+            val wages = marked.ifEmpty {
+                income.filter { it.paymentKind == PaymentKind.MONEY_IN && it.amountMinor * 2 >= biggest }
+            }
             // The next pay day after today: on pay day itself the wage is in,
             // and what's left has to last to the one after.
             val payday = wages.mapNotNull { rule ->
@@ -71,9 +78,6 @@ data class UntilPayday(
                 wageDueDate = wageDays.minOfOrNull { it.first },
             )
         }
-
-        private fun isWage(rule: RecurringRuleEntity): Boolean =
-            rule.notes == SpreadsheetImporter.WAGE_MARKER || rule.paymentKind == PaymentKind.MONEY_IN
 
         /** A wage paid every month is always due within this many days. */
         private const val LOOK_AHEAD = 40L
