@@ -738,9 +738,10 @@ interface TransactionDao {
     )
     suspend fun findUnscheduledIncomeNear(accountId: Long, amountMinor: Long, from: LocalDate, until: LocalDate, around: LocalDate): Long?
 
-    /** A payment the schedule has already added near this date. */
+    /** A payment the schedule has already added near this date, not yet matched to an alert. */
     @Query(
         "SELECT id FROM transactions WHERE recurring_rule_id IS NOT NULL AND $SAME_MONEY " +
+            "AND (import_hash IS NULL OR import_hash NOT LIKE 'live:%') " +
             "ORDER BY ABS(julianday(date) - julianday(:around)) LIMIT 1",
     )
     suspend fun findScheduledNear(

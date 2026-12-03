@@ -213,7 +213,7 @@ object MerchantCategoriser {
         // meal out.
         rule(
             "Coffee & snacks",
-            "costa", "starbucks", "caffe nero", "greggs", "pret", "coffee", "tim hortons",
+            "costa", "starbucks", "caffe nero", "greggs", "pret a manger", "pret ", "coffee", "tim hortons",
             "krispy kreme", "bakery", "cafe", "subway",
         ),
         rule(
@@ -500,6 +500,9 @@ object MerchantCategoriser {
     fun ruleCategory(description: String, type: TransactionType = TransactionType.EXPENSE): String? {
         val text = TransactionFingerprint.normaliseDescription(description)
         if (text.isBlank()) return null
+        // A shop's own bank or card comes before the shop: paying the Tesco
+        // Bank card isn't a food shop.
+        if (type != TransactionType.INCOME && SHOP_BANK.containsMatchIn(text)) return "Credit & loans"
         val rules = if (type == TransactionType.INCOME) INCOME_RULES else EXPENSE_RULES
         return rules.firstOrNull { rule -> rule.keywords.any { matches(text, it) } }?.category
     }
@@ -521,8 +524,15 @@ object MerchantCategoriser {
      */
     fun isMoneyWithAPerson(description: String, type: TransactionType): Boolean {
         if (!PayeeNames.isPersonName(PayeeNames.of(description))) return false
+        // Pay comes by Bank Giro Credit or says it's pay: "BGC ACME HEALTH"
+        // is an employer with a two-word name, not a person sending money.
+        if (type == TransactionType.INCOME && PAY_HINT.containsMatchIn(description.lowercase())) return false
         return type == TransactionType.INCOME || PayeeNames.looksLikeAPerson(description)
     }
+
+    private val SHOP_BANK = Regex("""\b(tesco|sainsburys|sainsbury s|m and s|john lewis) (bank|finance|credit card)\b""")
+
+    private val PAY_HINT = Regex("""\b(bgc|bank giro|salary|salaries|wages?|payroll|pay ref|pension)\b""")
 
     /**
      * How much of a remembered merchant must match before a prefix counts.

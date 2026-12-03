@@ -561,14 +561,14 @@ fun AccountEditScreen(
             }
 
             AmountField(
-                label = if (state.form.holding == Holding.OWED) "Balance (owed is a minus)" else "Money in it",
+                label = if (state.form.holding == Holding.OWED) "How much you owe on it" else "Money in it",
                 value = state.form.openingBalanceText,
                 onValueChange = { text ->
                     viewModel.update { it.copy(openingBalanceText = text) }
                 },
-                allowNegative = true,
+                allowNegative = state.form.holding != Holding.OWED,
                 supportingText = if (state.form.holding == Holding.OWED) {
-                    "£250 owed is −250.00: type 25000, then tap ±."
+                    "Just the amount — £250 owed is 250. Nothing owed is 0."
                 } else {
                     "Overdrawn? Tap ± to make it a minus."
                 },

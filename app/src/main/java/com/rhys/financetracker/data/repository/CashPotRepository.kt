@@ -29,6 +29,11 @@ class CashPotRepository @Inject constructor(
     suspend fun record(amountMinor: Long, isIn: Boolean, note: String?): AppResult<Long> =
         runCatchingApp("Could not record that") {
             require(amountMinor > 0L) { "Enter an amount" }
+            // A pot can't hold less than nothing.
+            if (!isIn) {
+                val total = cashPotDao.getTotal()
+                require(amountMinor <= total) { "There's only ${com.rhys.financetracker.core.money.Money.format(total)} in the pot" }
+            }
             cashPotDao.insert(
                 CashPotEntryEntity(
                     date = DateUtils.today(),

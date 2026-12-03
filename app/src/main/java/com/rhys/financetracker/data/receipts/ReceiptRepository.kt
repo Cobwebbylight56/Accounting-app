@@ -69,6 +69,9 @@ class ReceiptRepository @Inject constructor(
     fun deleteAllFiles() {
         File(context.filesDir, FOLDER).deleteRecursively()
         File(context.cacheDir, "camera").deleteRecursively()
+        // Receipts shared into the app, and the copy made to read a PDF.
+        File(context.cacheDir, "shared").deleteRecursively()
+        File(context.cacheDir, "receipt.pdf").delete()
     }
 
     /** The exact words of a receipt that came as words, kept beside its picture. */

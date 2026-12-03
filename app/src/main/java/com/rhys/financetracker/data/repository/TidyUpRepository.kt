@@ -136,7 +136,9 @@ class TidyUpRepository @Inject constructor(
         val betweenYou = moneyBetweenYou()
         val turned = turnRoundCredits() + moveMoneyWithPeople()
         val categorised = categoriseUnsorted()
-        val refiled = resort(remember = false) + turned
+        // Remembered, so Needs a look offers "Put them back" after a run you
+        // started too — not only after the automatic one.
+        val refiled = resort(remember = true, alsoNote = turned) + turned
         val bills = addStillPaidBills()
 
         val cleared = accountRepository.archivePaidOffLoans(
@@ -317,13 +319,14 @@ class TidyUpRepository @Inject constructor(
                 .take(NOTE_EXAMPLES)
                 .map { it.key }
             val noted = if (alsoNote > 0) {
-                listOf("$alsoNote payments with people → transfers") + examples.take(NOTE_EXAMPLES - 1)
+                // Said apart, as "Put them back" only puts back the re-sorted ones.
+                listOf("$alsoNote payments with people made transfers (these stay)") + examples.take(NOTE_EXAMPLES - 1)
             } else {
                 examples
             }
             settingsRepository.setResorted(
                 rulesVersion = MerchantCategoriser.RULES_VERSION,
-                summary = if (moves.isEmpty() && alsoNote == 0) "" else ResortNote(moves.size + alsoNote, noted).encode(),
+                summary = if (moves.isEmpty() && alsoNote == 0) "" else ResortNote(if (moves.isNotEmpty()) moves.size else alsoNote, noted).encode(),
                 undo = moves.joinToString(",") { "${it.row.id}:${it.row.categoryId}" },
             )
         }

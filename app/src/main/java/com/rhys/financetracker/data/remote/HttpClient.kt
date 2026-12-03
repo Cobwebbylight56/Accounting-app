@@ -55,10 +55,17 @@ class HttpClient @Inject constructor(
                 if (code !in 200..299) {
                     error("The service replied with error $code")
                 }
+                // Read to the end (up to the limit): one read stops at whatever
+                // has arrived so far, and a slow reply came back cut short.
                 connection.inputStream.bufferedReader().use { reader ->
                     val body = CharArray(MAX_RESPONSE_BYTES)
-                    val read = reader.read(body, 0, MAX_RESPONSE_BYTES)
-                    if (read <= 0) "" else String(body, 0, read)
+                    var total = 0
+                    while (total < MAX_RESPONSE_BYTES) {
+                        val read = reader.read(body, total, MAX_RESPONSE_BYTES - total)
+                        if (read < 0) break
+                        total += read
+                    }
+                    String(body, 0, total)
                 }
             } finally {
                 connection.disconnect()

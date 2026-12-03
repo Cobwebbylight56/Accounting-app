@@ -381,6 +381,15 @@ class ImportViewModel @Inject constructor(
                 step = ImportStep.REVIEW,
                 isBusy = false,
             )
+            // A card's own export lists what was bought as plain figures, the
+            // opposite of a bank's: read the bank's way, nearly everything on
+            // the card came out as money in. Turned round, so it's spending.
+            val rows = candidates.filter { it.isImportable && it.target == ImportTarget.TRANSACTION }
+            if (account?.holding == Holding.OWED && mapping.amountSignIsDirection && rows.size >= 3 &&
+                rows.count { it.transactionType == TransactionType.INCOME } * 10 >= rows.size * 7
+            ) {
+                swapAllDirections()
+            }
         }
     }
 
@@ -525,6 +534,11 @@ class ImportViewModel @Inject constructor(
                 } else {
                     TransactionType.INCOME
                 },
+                // A category the app guessed for the other way round doesn't
+                // fit — a refund kept as "Groceries" made an income category
+                // called Groceries. One from the sheet itself stays.
+                categoryName = if (categoryGuessed) null else categoryName,
+                categoryGuessed = false,
             )
         }
 

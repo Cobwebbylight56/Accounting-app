@@ -361,10 +361,11 @@ tagged **One-off** in Payments. Turn it off to count it again.
 **Typing an amount** works like a till: the digits fill in from the pence, and
 the comma and the point go in by themselves. Type 2, 4, 9, 9 and it reads
 24.99; 1, 2, 3, 4, 5, 6 reads 1,234.56. The last key typed is the first taken
-off. Every money box in the app works this way. An account's balance can be
-below nothing — overdrawn, or what's owed on a card — so it has a **±**
-button: type the amount, then tap ± to make it a minus. Anywhere else a minus
-is ignored, as a payment's way is set by Expense or Income.
+off. Every money box in the app works this way. An account that's overdrawn
+can be below nothing, so its balance has a **±** button: type the amount, then
+tap ± to make it a minus. For a card, loan or mortgage you just type **how
+much you owe** — £250 owed is 250 — and the app keeps it as owed. Anywhere
+else a minus is ignored, as a payment's way is set by Expense or Income.
 
 **Choosing a category** opens the groups — Food, Transport, Shopping, Health,
 Money and the rest — each saying what's inside. Tap one to open it up and pick

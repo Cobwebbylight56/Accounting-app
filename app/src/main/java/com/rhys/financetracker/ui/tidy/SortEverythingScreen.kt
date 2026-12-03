@@ -193,6 +193,13 @@ private fun ResultCard(result: TidyUpResult, onOpenSortSpending: () -> Unit) {
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
+            if (result.refiled > 0) {
+                Text(
+                    text = "Changed your mind? Needs a look has \"Put them back\" for the payments moved to another category.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
             if (result.loansCleared.isNotEmpty()) {
                 Text(
                     text = "Paid off and put away: ${result.loansCleared.joinToString()}",

@@ -307,7 +307,9 @@ class SpreadsheetImporter @Inject constructor(
             it.copy(
                 isAlreadyPresent = false,
                 corrects = null,
-                isSelected = it.isImportable,
+                // Ticks you changed stay; only rows that were "already in"
+                // are looked at afresh.
+                isSelected = if (it.isAlreadyPresent || it.corrects != null) it.isImportable else it.isSelected,
                 transferAccountId = null,
                 transferAccountName = null,
                 alreadyNote = null,

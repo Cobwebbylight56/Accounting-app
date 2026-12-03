@@ -22,6 +22,18 @@ object ReleaseNotes {
     /** Every release, newest first. */
     val ALL: List<Release> = listOf(
         Release(
+            "2.13.0", LocalDate.of(2026, 12, 3), "More from the check-over",
+            listOf(
+                "Needs a look tells you when a bank alert couldn't be added, with a way to choose its account, so the money isn't quietly missing.",
+                "What you owe on a card or loan is typed as a plain amount — £250 owed is 250 — instead of a minus.",
+                "Importing: picking a person never guesses which of their accounts; the wage is matched with your salary, not a transfer the day before; a card's own export (purchases as plain figures) is read as spending; turning one row round keeps your other ticks; a payment read from a PDF and then a CSV isn't added twice; pay by Bank Giro Credit from a two-word employer counts as income.",
+                "Sorting: a run of Sort everything you start can be put back from Needs a look; the count says only what it can put back; Tesco Bank card payments aren't groceries and PrettyLittleThing isn't Pret.",
+                "Live payments: two banks' alerts are only made one move when something says it's a move; a regular payment is matched to one alert, once, so a £50 cash withdrawal after a £50 standing order is still added.",
+                "Figures: progress reports' \"left over\" is the same as Home's, and says \"More went out\" rather than \"Needs improving\"; the spending pace counts what Spent counts; Home and Spending move on when a new month starts while the app is open; account totals ignore archived accounts.",
+                "Smaller things: the cash pot can't go below nothing; deleting a savings goal unlinks its payments; a picture that can't be added says why; a CSV export can't run spreadsheet formulas; Clear all data also removes shared receipt copies; line graphs work with TalkBack.",
+            ),
+        ),
+        Release(
             "2.12.0", LocalDate.of(2026, 12, 3), "The whole app checked over",
             listOf(
                 "Statements always go into the account you chose for them — two of you each with a \"Current account\" no longer get mixed up — and the review says \"Going into Alex · Current account\" with a way back if it's wrong.",

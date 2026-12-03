@@ -645,6 +645,9 @@ class PaymentReceiptsViewModel @Inject constructor(
 
     val reading = MutableStateFlow(false)
 
+    /** Why the last picture couldn't be added, until it's been seen. */
+    val failed = MutableStateFlow<String?>(null)
+
     fun receiptsFor(transactionId: Long): Flow<List<ReceiptEntity>> = receipts.observeFor(transactionId)
 
     fun fileFor(name: String): File = receipts.fileFor(name)
@@ -658,7 +661,7 @@ class PaymentReceiptsViewModel @Inject constructor(
                 val name = receipts.keepAny(uri)
                 val (text, parsed) = receipts.read(name)
                 receipts.attach(transactionId, name, parsed, text)
-            }
+            }.onFailure { failed.value = "That picture couldn't be added: ${it.message ?: "it couldn't be opened"}" }
             reading.value = false
         }
     }
@@ -690,8 +693,17 @@ fun PaymentReceipts(
         if (taken) viewModel.add(transactionId, cameraUri)
     }
 
+    val failed by viewModel.failed.collectAsStateWithLifecycle()
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text("Receipts and photos", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+        failed?.let { why ->
+            Text(
+                why,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.error,
+                modifier = Modifier.clickable { viewModel.failed.value = null },
+            )
+        }
         if (receipts.isNotEmpty() || reading) {
             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 items(receipts, key = { it.id }) { receipt ->

@@ -237,15 +237,17 @@ class LivePaymentRepository @Inject constructor(
         // A regular payment the app has already added on its day — the car
         // loan on the 1st — and this is the bank saying it went.
         val date = Instant.ofEpochMilli(postedAt).atZone(ZoneId.systemDefault()).toLocalDate()
-        if (transactionDao.findScheduledNear(
-                accountId = accountId,
-                amountMinor = alert.amountMinor,
-                incoming = alert.type == TransactionType.INCOME,
-                from = date.minusDays(SCHEDULED_DAYS),
-                until = date.plusDays(SCHEDULED_DAYS),
-                around = date,
-            ) != null
-        ) {
+        // Matched once: tied to this alert, so a £50 cash withdrawal two
+        // days after the £50 standing order is still added.
+        transactionDao.findScheduledNear(
+            accountId = accountId,
+            amountMinor = alert.amountMinor,
+            incoming = alert.type == TransactionType.INCOME,
+            from = date.minusDays(SCHEDULED_DAYS),
+            until = date.plusDays(SCHEDULED_DAYS),
+            around = date,
+        )?.let { scheduled ->
+            transactionDao.tieToAlert(scheduled, hash)
             return alreadyIn()
         }
         // Typed in, or added from a receipt shared from another app, just

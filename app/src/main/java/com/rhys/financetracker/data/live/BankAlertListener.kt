@@ -70,11 +70,12 @@ class BankAlertListener : NotificationListenerService() {
         if (title.isNullOrBlank() && text.isNullOrBlank()) return
 
         val app = posted.packageName
-        val label = runCatching {
-            packageManager.getApplicationLabel(packageManager.getApplicationInfo(app, 0)).toString()
-        }.getOrDefault(BankApps.bankName(app) ?: app)
 
+        // The app's name looked up off the main thread, for every alert.
         scope.launch {
+            val label = runCatching {
+                packageManager.getApplicationLabel(packageManager.getApplicationInfo(app, 0)).toString()
+            }.getOrDefault(BankApps.bankName(app) ?: app)
             runCatching { livePayments.record(app, label, title, text, posted.postTime) }
                 .onFailure { Log.w(TAG, "Could not add a payment from an alert", it) }
         }

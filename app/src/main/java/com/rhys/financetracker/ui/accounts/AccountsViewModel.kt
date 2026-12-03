@@ -217,7 +217,10 @@ class AccountEditViewModel @Inject constructor(
                     typeTouched = true,
                     holdingTouched = true,
                     personId = account.personId,
-                    openingBalanceText = Money.formatPlain(account.openingBalanceMinor),
+                    // What's owed is typed as a plain amount: "250", not "−250".
+                    openingBalanceText = Money.formatPlain(
+                        if (account.holding == com.rhys.financetracker.domain.model.Holding.OWED) -account.openingBalanceMinor else account.openingBalanceMinor,
+                    ),
                     openingBalanceDate = account.openingBalanceDate,
                     overdraftText = Money.formatPlain(account.overdraftLimitMinor),
                     lowBalanceText = account.lowBalanceThresholdMinor
@@ -318,7 +321,10 @@ class AccountEditViewModel @Inject constructor(
                 type = current.type,
                 holding = current.holding,
                 personId = ownerId,
-                openingBalanceMinor = Money.parseOrNull(current.openingBalanceText) ?: 0L,
+                // Owed money is kept below nothing, whichever way it was typed.
+                openingBalanceMinor = (Money.parseOrNull(current.openingBalanceText) ?: 0L).let { typed ->
+                    if (current.holding == com.rhys.financetracker.domain.model.Holding.OWED) -kotlin.math.abs(typed) else typed
+                },
                 openingBalanceDate = current.openingBalanceDate,
                 overdraftLimitMinor = Money.parseOrNull(current.overdraftText) ?: 0L,
                 lowBalanceThresholdMinor = Money.parseOrNull(current.lowBalanceText),

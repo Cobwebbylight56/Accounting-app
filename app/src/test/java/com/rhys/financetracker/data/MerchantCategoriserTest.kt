@@ -5,8 +5,10 @@ import com.rhys.financetracker.data.importer.TransactionFingerprint
 import com.rhys.financetracker.domain.model.TransactionType
 import com.rhys.financetracker.domain.model.TransactionType.INCOME
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
@@ -259,5 +261,19 @@ class MerchantCategoriserTest {
         assertNull(categoryFor("FPO 88213"))
         assertNull(categoryFor(""))
         assertNull(categoryFor("   "))
+    }
+
+    @Test
+    fun `pay from an employer with a two-word name isn't money from a person`() {
+        assertFalse(MerchantCategoriser.isMoneyWithAPerson("BGC ACME HEALTH", com.rhys.financetracker.domain.model.TransactionType.INCOME))
+        assertTrue(MerchantCategoriser.isMoneyWithAPerson("H PAYNE", com.rhys.financetracker.domain.model.TransactionType.INCOME))
+    }
+
+    @Test
+    fun `a shop's bank isn't the shop, and Pret isn't PrettyLittleThing`() {
+        assertEquals("Credit & loans", MerchantCategoriser.ruleCategory("TESCO BANK CARD PAYMENT"))
+        assertEquals("Groceries", MerchantCategoriser.ruleCategory("TESCO STORES 3294"))
+        assertNotEquals("Coffee & snacks", MerchantCategoriser.ruleCategory("PRETTYLITTLETHING"))
+        assertEquals("Coffee & snacks", MerchantCategoriser.ruleCategory("PRET A MANGER"))
     }
 }
