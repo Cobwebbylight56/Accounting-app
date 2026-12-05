@@ -319,6 +319,29 @@ interface TransactionDao {
         personIds: List<Long>,
     ): Flow<IncomeExpenseTotals?>
 
+    /** What [observeIncomeExpense] counts as spent, day by day: for the pace line, which ends where Spent does. */
+    @Query(
+        """
+        SELECT t.date AS date, IFNULL(SUM(t.amount_minor), 0) AS total_minor
+        FROM ($PARTS) t
+        LEFT JOIN accounts a ON a.id = t.account_id
+        LEFT JOIN categories c ON c.id = t.category_id
+        WHERE t.is_archived = 0
+          AND (c.kind IS NULL OR c.kind NOT IN ('SAVING', 'TRANSFER'))
+          AND t.is_one_off = 0
+          AND t.type = 'EXPENSE'
+          AND t.date BETWEEN :start AND :end
+          AND (:everyone = 1 OR COALESCE(t.person_id, a.person_id) IN (:personIds))
+        GROUP BY t.date
+        """,
+    )
+    fun observeDailySpending(
+        start: LocalDate,
+        end: LocalDate,
+        everyone: Boolean,
+        personIds: List<Long>,
+    ): Flow<List<com.rhys.financetracker.data.local.projection.DayTotal>>
+
     @Query(
         """
         SELECT

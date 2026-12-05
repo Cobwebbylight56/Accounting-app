@@ -60,7 +60,11 @@ class SavingsViewModel @Inject constructor(
             cashPotMinor = pot,
             totalSavedMinor = savingsAccounts.sumOf { it.balanceMinor },
             totalTargetMinor = goals.sumOf { it.goal.targetAmountMinor },
-            totalInGoalsMinor = goals.sumOf { it.currentAmountMinor },
+            // Two goals on one saver each show its whole balance; together,
+            // that balance is counted once, not twice.
+            totalInGoalsMinor = goals.filter { it.goal.accountId == null }.sumOf { it.currentAmountMinor } +
+                goals.filter { it.goal.accountId != null }.groupBy { it.goal.accountId }
+                    .values.sumOf { onOneSaver -> onOneSaver.maxOf { it.currentAmountMinor } },
             monthlyContributionMinor = goals.sumOf { it.goal.monthlyContributionMinor },
             message = text,
         )

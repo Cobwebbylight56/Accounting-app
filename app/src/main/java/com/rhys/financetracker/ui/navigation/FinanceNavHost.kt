@@ -680,6 +680,10 @@ private fun NavGraphBuilder.editorDestinations(
                 navController.popBackStack()
                 navController.navigate(Routes.receiptScan(image = uri))
             },
+            onSortPayments = {
+                navController.popBackStack()
+                navController.navigate(Routes.SORT_SPENDING)
+            },
         )
     }
 }

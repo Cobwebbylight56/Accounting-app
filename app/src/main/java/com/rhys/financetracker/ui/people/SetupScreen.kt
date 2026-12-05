@@ -276,7 +276,7 @@ fun SetupScreen(
                         label = "Name",
                         value = state.name,
                         onValueChange = { name -> viewModel.update { it.copy(name = name) } },
-                        placeholder = "e.g. Rhys Evans",
+                        placeholder = "e.g. Sam Taylor",
                     )
                     ColorPicker(
                         colors = DefaultData.PERSON_COLORS,

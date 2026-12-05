@@ -203,7 +203,7 @@ fun SavingsScreen(
                         modifier = Modifier.weight(1f),
                     )
                     StatTile(
-                        label = "Put by each month",
+                        label = "Planned each month",
                         value = Money.format(state.monthlyContributionMinor),
                         modifier = Modifier.weight(1f),
                     )

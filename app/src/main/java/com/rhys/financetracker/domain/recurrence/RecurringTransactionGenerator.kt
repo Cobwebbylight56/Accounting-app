@@ -46,13 +46,21 @@ class RecurringTransactionGenerator @Inject constructor(
     private val lock = kotlinx.coroutines.sync.Mutex()
 
     private suspend fun generateNow(through: LocalDate): GenerationSummary {
-            val dueRules = ruleDao.getDueThrough(through)
+            // A wage due over a weekend or bank holiday is paid the working
+            // day before, so wage rules are looked at a few days ahead.
+            val dueRules = ruleDao.getDueThrough(through.plusDays(WAGE_LOOKAHEAD_DAYS))
             var created = 0
             var skipped = 0
             var rulesTouched = 0
 
             for (rule in dueRules) {
-                val occurrences = RecurrenceCalculator.occurrencesDue(rule, through)
+                val isWage = rule.type == TransactionType.INCOME &&
+                    rule.notes == com.rhys.financetracker.data.importer.SpreadsheetImporter.WAGE_MARKER
+                if (!isWage && rule.nextDueDate.isAfter(through)) continue
+                // The day the money really arrives: a wage's working day.
+                fun paidOn(date: LocalDate) = if (isWage) com.rhys.financetracker.domain.report.WorkingDays.onOrBefore(date) else date
+                val occurrences = RecurrenceCalculator.occurrencesDue(rule, if (isWage) through.plusDays(WAGE_LOOKAHEAD_DAYS) else through)
+                    .filter { !paidOn(it).isAfter(through) }
                 if (occurrences.isEmpty()) continue
 
                 var generatedCount = rule.occurrencesGenerated
@@ -67,7 +75,7 @@ class RecurringTransactionGenerator @Inject constructor(
                         // Its other account was deleted: a move to nowhere
                         // would just take money off this one for good.
                         skipped++
-                    } else if (transactionDao.existsForRuleOnDate(rule.id, date)) {
+                    } else if (transactionDao.existsForRuleOnDate(rule.id, paidOn(date))) {
                         skipped++
                     } else {
                         // The statement or a bank alert may have got there
@@ -78,7 +86,7 @@ class RecurringTransactionGenerator @Inject constructor(
                             transactionDao.linkToRule(existing, rule.id, Instant.now().toEpochMilli())
                             skipped++
                         } else {
-                            transactionDao.insert(rule.toTransaction(date))
+                            transactionDao.insert(rule.toTransaction(paidOn(date)))
                             created++
                         }
                     }
@@ -198,3 +206,6 @@ internal fun RecurringRuleEntity.toTransaction(date: LocalDate): TransactionEnti
         updatedAt = now,
     )
 }
+
+/** How far ahead a wage is looked for: due on Easter Monday, it's paid the Thursday before. */
+private const val WAGE_LOOKAHEAD_DAYS = 5L

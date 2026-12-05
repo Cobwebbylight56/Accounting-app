@@ -62,8 +62,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalClipboardManager
-import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
@@ -107,6 +105,8 @@ fun ImportScreen(
     onIncomingFileHandled: () -> Unit = {},
     /** A PDF that turned out to be a receipt or an invoice, to keep as one. */
     onKeepAsReceipt: (Uri) -> Unit = {},
+    /** Straight on to Sort spending, for what came in without a category. */
+    onSortPayments: () -> Unit = {},
     viewModel: ImportViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
@@ -226,6 +226,7 @@ fun ImportScreen(
                     onDeclineBills = viewModel::declineBills,
                     onUndo = viewModel::undoImport,
                     onNext = viewModel::openNext,
+                    onSortPayments = onSortPayments,
                 )
             }
         }
@@ -246,7 +247,7 @@ private fun UnreadablePdfCard(
     onShowAll: () -> Unit,
     onKeepAsReceipt: (() -> Unit)? = null,
 ) {
-    val clipboard = LocalClipboardManager.current
+    val clipboardContext = androidx.compose.ui.platform.LocalContext.current
     val preview = remember(text) {
         text.split("\n").filter { it.isNotBlank() }.take(PREVIEW_LINES)
     }
@@ -302,7 +303,7 @@ private fun UnreadablePdfCard(
             Spacer(Modifier.height(12.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(
-                    onClick = { clipboard.setText(AnnotatedString(text)) },
+                    onClick = { copyStatementText(clipboardContext, text) },
                     modifier = Modifier.weight(1f),
                 ) {
                     Text("Copy all text")
@@ -326,7 +327,7 @@ private fun UnreadablePdfCard(
  */
 @Composable
 private fun WhatWasReadPage(text: String, onClose: () -> Unit) {
-    val clipboard = LocalClipboardManager.current
+    val clipboardContext = androidx.compose.ui.platform.LocalContext.current
     val lines = remember(text) { text.split("\n").map { it.trimEnd() }.filter { it.isNotBlank() } }
     var copied by remember(text) { mutableStateOf(false) }
     Column(modifier = Modifier.fillMaxSize().padding(16.dp)) {
@@ -343,7 +344,7 @@ private fun WhatWasReadPage(text: String, onClose: () -> Unit) {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Button(
                 onClick = {
-                    clipboard.setText(AnnotatedString(text))
+                    copyStatementText(clipboardContext, text)
                     copied = true
                 },
                 modifier = Modifier.weight(1f),
@@ -595,8 +596,8 @@ private fun DetectedStatementCard(state: ImportState, viewModel: ImportViewModel
         }
         Spacer(Modifier.height(6.dp))
         Text(
-            text = "Spending is sorted into categories automatically, and you can " +
-                "correct anything before it is saved.",
+            text = "Spending is sorted into categories automatically. Anything it can't place, " +
+                "you can sort straight after the import.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -861,7 +862,7 @@ private fun MappingStep(state: ImportState, viewModel: ImportViewModel) {
                             defaultPerson = it
                             viewModel.setDefaults(defaultPerson, defaultAccount, defaultCategory)
                         },
-                        placeholder = "Rhys",
+                        placeholder = "Sam",
                         supportingText = "Created if they do not exist yet",
                     )
                     LabelledTextField(
@@ -871,7 +872,7 @@ private fun MappingStep(state: ImportState, viewModel: ImportViewModel) {
                             defaultAccount = it
                             viewModel.setDefaults(defaultPerson, defaultAccount, defaultCategory)
                         },
-                        placeholder = "Rhys bank",
+                        placeholder = "Sam bank",
                     )
                     LabelledTextField(
                         label = "Category",
@@ -1483,6 +1484,7 @@ private fun DoneStep(
     onDeclineBills: () -> Unit = {},
     onUndo: () -> Unit = {},
     onNext: () -> Unit = {},
+    onSortPayments: () -> Unit = {},
 ) {
     val outcome = state.outcome
     var confirmingUndo by remember { mutableStateOf(false) }
@@ -1526,6 +1528,18 @@ private fun DoneStep(
                 text = outcome?.summary() ?: "Nothing was added",
                 style = MaterialTheme.typography.bodyLarge,
             )
+        }
+
+        // What came in without a category: sorted now, while it's in mind,
+        // rather than found later as a count on Home.
+        if (state.undoneNote == null && state.unsortedAdded > 0) {
+            Text(
+                text = "${state.unsortedAdded} of ${if (state.unsortedAdded == 1) "these isn't" else "these aren't"} sorted into a category yet.",
+                style = MaterialTheme.typography.bodyMedium,
+            )
+            OutlinedButton(onClick = onSortPayments, modifier = Modifier.fillMaxWidth()) {
+                Text("Sort them now")
+            }
         }
 
         // Several statements picked together: the next one is a tap away.
@@ -1657,4 +1671,20 @@ private fun DoneStep(
             }
         }
     }
+}
+
+/**
+ * A statement's text, copied to send on so its layout can be read: account,
+ * sort code and card numbers masked, and marked private so the phone's
+ * clipboard preview and keyboard apps don't show it.
+ */
+private fun copyStatementText(context: android.content.Context, text: String) {
+    val clipboard = context.getSystemService(android.content.ClipboardManager::class.java) ?: return
+    val clip = android.content.ClipData.newPlainText(
+        "Statement text",
+        com.rhys.financetracker.domain.claude.ClaudeText.maskNumbers(text),
+    ).apply {
+        description.extras = android.os.PersistableBundle().apply { putBoolean("android.content.extra.IS_SENSITIVE", true) }
+    }
+    clipboard.setPrimaryClip(clip)
 }

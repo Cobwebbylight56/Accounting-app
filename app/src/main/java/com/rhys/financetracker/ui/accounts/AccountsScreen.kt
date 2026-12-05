@@ -683,7 +683,7 @@ private fun OwnerSection(state: AccountEditState, viewModel: AccountEditViewMode
                 onValueChange = { name ->
                     viewModel.update { it.copy(newPersonName = name, personId = null) }
                 },
-                placeholder = "e.g. Rhys Evans",
+                placeholder = "e.g. Sam Taylor",
                 supportingText = "The account is put under this name.",
             )
         }

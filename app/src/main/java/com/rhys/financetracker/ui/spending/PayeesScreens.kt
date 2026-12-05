@@ -122,7 +122,9 @@ abstract class PayeeListViewModel(
 class SortSpendingViewModel @Inject constructor(
     private val payeeRepository: PayeeRepository,
     categoryRepository: CategoryRepository,
-) : PayeeListViewModel(payeeRepository, categoryRepository, Period.THREE_MONTHS) {
+) : PayeeListViewModel(payeeRepository, categoryRepository, Period.ALL) {
+    // All time, as the counts on Home and Needs a look are: opened on three
+    // months, "140 to file" led to "Everything is sorted".
     override fun observe(from: LocalDate, to: LocalDate) = payeeRepository.observeUnsorted(from, to)
 }
 

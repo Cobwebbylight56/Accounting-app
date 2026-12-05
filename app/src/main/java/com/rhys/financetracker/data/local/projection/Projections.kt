@@ -336,3 +336,9 @@ data class PaidInRow(
     @ColumnInfo(name = "category_name") val categoryName: String?,
     @ColumnInfo(name = "person_id") val personId: Long?,
 )
+
+/** One day's total. */
+data class DayTotal(
+    @ColumnInfo(name = "date") val date: java.time.LocalDate,
+    @ColumnInfo(name = "total_minor") val totalMinor: Long,
+)

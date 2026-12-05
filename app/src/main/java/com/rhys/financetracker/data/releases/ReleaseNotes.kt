@@ -22,6 +22,19 @@ object ReleaseNotes {
     /** Every release, newest first. */
     val ALL: List<Release> = listOf(
         Release(
+            "2.15.0", LocalDate.of(2026, 12, 5), "Safe to spend, first",
+            listOf(
+                "Home says what's safe to spend until payday at the top, under your name, so the answer you open the app for is the first thing you see.",
+                "A wage the app pays in itself lands on the working day before a weekend or bank holiday, as the bank pays it, so \"Safe to spend\" doesn't count on money that hasn't come yet.",
+                "Breakdowns: a category opened from Spending counts the rest of the shop under the payment's own category (Fuel showed £0 before); Spending's pace line and a category tapped on Home count a broken-down payment by its parts, as Spent does.",
+                "Spending compares this month with last month by the same day, not with the whole of last month.",
+                "Sort spending opens on all time, so it shows the same payments Home and Needs a look count. After an import, the ones it couldn't sort are a tap away: Sort them now.",
+                "Savings: two goals on one saver count its balance once in All goals together; Put by each month is now Planned each month, since it's what you planned.",
+                "Privacy: Delete everything also removes the copy kept to undo a restore, which goes by itself after a week, and exported files waiting to be shared. Statement text copied to send on has its numbers masked and is marked private. IBANs, Amex numbers, split account numbers and sort codes on their own are masked before anything goes to Claude, and its note says plainly what it sees. On Android 12 and older, the recent-apps preview is hidden while the lock is on.",
+                "Examples and hints in the app use made-up names.",
+            ),
+        ),
+        Release(
             "2.14.0", LocalDate.of(2026, 12, 3), "The last of the check-over",
             listOf(
                 "Pay day moves to the Friday before when it falls on a weekend or bank holiday, so \"Safe to spend until\" and the wage's day are right.",

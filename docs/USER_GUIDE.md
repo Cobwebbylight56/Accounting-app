@@ -124,12 +124,14 @@ each answer shows roughly what it cost. In Ask Claude's settings (the cog)
 you can choose **Claude Opus 5.5** (the best answers), **Sonnet 5.5** (about
 half the cost) or **Haiku 5.5** (a fraction of the cost), and remove the key.
 
-**What Claude sees.** Account names and balances, payees, amounts, dates and
-categories — looked up only when you ask, and sent to Anthropic to answer.
-Never account, sort code or card numbers: they're masked before anything
-leaves the phone — in your questions as well as in what the app looks up.
-Copying an answer marks it as private, so the phone's clipboard preview
-doesn't show it. Claude can only look; it can't move money or change a
+**What Claude sees.** Your first names, the accounts and whose they are,
+balances, payees, amounts, dates and categories, your budget and regular
+bills, and whatever you type — looked up only when you ask, and sent to
+Anthropic to answer. Never account, sort code or card numbers (sort codes,
+IBANs and card numbers however they're written): they're masked before
+anything leaves the phone — in your questions as well as in what the app
+looks up. Copying the money summary marks it as private, so the phone's
+clipboard preview doesn't show it. Claude can only look; it can't move money or change a
 thing. Anthropic doesn't train its models on API conversations. Your key is
 kept encrypted on the phone, never backed up and never exported.
 
@@ -145,8 +147,10 @@ in the app.
 
 **Settings → Clear all data** removes everything the app holds about you —
 payments, accounts, people, the budget, the cash pot, receipts, the alerts
-log, card endings, reports and the Ask Claude conversation — keeping only how
-the app looks and locks. Notifications never show amounts on the lock screen;
+log, card endings, reports, exported files waiting to be shared, the copy
+kept to undo a restore and the Ask Claude conversation — keeping only how the
+app looks and locks. Backup files you've saved elsewhere aren't touched, and
+the Ask Claude key stays until you remove it. Notifications never show amounts on the lock screen;
 security codes in bank alerts are never kept.
 
 ## After an update
@@ -461,7 +465,8 @@ bottom of Savings goals and of Bills & subscriptions → Set up by you lists the
 ### "Safe to spend until payday"
 
 For the month you're in, Home works out what you can spend before you're next
-paid — shown as **Safe to spend until 28 Dec**:
+paid — shown at the very top, under your name, and again with its working as
+**Safe to spend until 28 Dec**:
 
 > what's in your current accounts now, less the bills, savings standing orders
 > and loan payments that go out of them before payday
@@ -1010,10 +1015,13 @@ washing-up liquid too; fuel at the pump, but a drink and crisps with it.
 Break the payment down and each part counts in its own category. Spending,
 the graphs and Advice all see £45.40 of Fuel, £1.85 of Drinks and £1.35 of
 Food, not £48.60 of Fuel. The payment itself is unchanged. Money in and out
-on Home, the Spending totals and reports count it the same way, so they always
-agree with the category list. Opened from Spending, a category shows only the
-person you were looking at, and its total counts only the part of a broken-down
-payment in that category.
+on Home, Spending's totals and its pace line, a category tapped on Home, and
+reports count it the same way, so they agree with the category list. Opened
+from Spending, a category shows only the person you were looking at, and its
+total counts only the part of a broken-down payment in that category — the
+rest of the shop under the payment's own category. A payment's own list (the
+budget's "what's behind this figure", Ask Claude's search) still shows each
+payment's whole amount.
 
 **The groups.** Every item on a receipt is put into one of these:
 
@@ -1285,6 +1293,9 @@ Finishing an import goes back to where you started it, too.
 
 **Needs a look → Sort** (or **Sort payments by who they went to** at the foot of Needs a look) lists everything with no
 category, or only "Card spending", grouped by who it went to, biggest first.
+It opens on all time, so it holds the same payments Home and Needs a look
+count; the chips narrow it to this month, three months or this year. After an
+import, **Sort them now** on the last page brings you straight here.
 Tap a payee to see its payments, then **File all under a category** — shops,
 websites, outings, bills. Every payment to them is sorted at once, and new
 statements sort them the same way.
@@ -1759,7 +1770,7 @@ screen has **I have a backup — restore it**, so nothing needs setting up first
   you saved by hand.
 - **Restore from a backup** — the app shows you what the file contains before
   replacing anything. A copy of what was there is kept first, so **Undo the
-  restore** puts it back. Receipt pictures and import history (which aren't in
+  restore** puts it back for a week; after that the copy is deleted. Receipt pictures and import history (which aren't in
   backups) stay for payments that come back unchanged.
 
 A backup is a readable text file containing your whole financial history. Anyone
@@ -1781,7 +1792,9 @@ who can open it can read your finances, so keep it somewhere private.
 3. Choose how long the app can sit in the background before it locks.
 
 Locking keeps your place: unlock and you're back where you were. While the lock
-is on, the recent-apps preview shows nothing of your money.
+is on, the recent-apps preview shows nothing of your money. On Android 12
+and older the phone can only do that by keeping the whole screen private, so
+screenshots of the app are blocked too while the lock is on.
 
 The PIN can't be reset or read back — make sure you both know it. If it's
 forgotten, the only way in is to clear the app's storage in the phone's

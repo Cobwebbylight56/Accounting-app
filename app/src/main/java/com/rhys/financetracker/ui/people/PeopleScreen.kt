@@ -322,7 +322,7 @@ fun PersonEditScreen(
                 label = "Name",
                 value = state.name,
                 onValueChange = viewModel::setName,
-                placeholder = "Hannah",
+                placeholder = "Alex",
             )
 
             ColorPicker(

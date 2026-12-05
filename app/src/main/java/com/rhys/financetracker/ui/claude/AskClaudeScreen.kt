@@ -442,8 +442,9 @@ private fun SettingsSheet(
 @Composable
 private fun PrivacyNote() {
     Text(
-        "What Claude sees: account names and balances, payees, amounts, dates and categories — looked up only when " +
-            "you ask, and sent to Anthropic to answer. Never account, sort code or card numbers, and Claude can only " +
+        "What Claude sees: your first names, accounts and whose they are, balances, payees, amounts, dates and " +
+            "categories, your budget and regular bills, and what you type — looked up only when you ask, and sent to " +
+            "Anthropic to answer. Never account, sort code or card numbers, and Claude can only " +
             "look, never change anything. Anthropic doesn't train its models on API conversations. Your key is kept " +
             "encrypted on this phone.",
         style = MaterialTheme.typography.bodySmall,

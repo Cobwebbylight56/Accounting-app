@@ -43,6 +43,9 @@ class BackupManager @Inject constructor(
     private companion object {
         val FILE_TIMESTAMP: DateTimeFormatter =
             DateTimeFormatter.ofPattern("yyyy-MM-dd-HHmm")
+
+        /** How long "Undo the restore" stays possible. */
+        const val UNDO_KEPT_MILLIS = 7L * 24 * 60 * 60 * 1000
     }
 
     /**
@@ -226,8 +229,25 @@ class BackupManager @Inject constructor(
         }
     }
 
-    /** Whether there's a copy from before the last restore to go back to. */
-    fun canUndoRestore(): Boolean = safetyFile().let { it.exists() && it.length() > 0 }
+    /**
+     * Whether there's a copy from before the last restore to go back to. It's
+     * the whole household's data, so it isn't kept for ever: a week on, the
+     * restore has stood and the copy is deleted.
+     */
+    fun canUndoRestore(): Boolean {
+        val file = safetyFile()
+        if (!file.exists() || file.length() == 0L) return false
+        if (System.currentTimeMillis() - file.lastModified() > UNDO_KEPT_MILLIS) {
+            file.delete()
+            return false
+        }
+        return true
+    }
+
+    /** Deletes the copy from before the last restore — part of "delete everything". */
+    fun forgetUndoCopy() {
+        safetyFile().delete()
+    }
 
     /** Puts back what the app held before the last restore. */
     suspend fun undoRestore(): AppResult<RestoreResult> = withContext(ioDispatcher) {

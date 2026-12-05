@@ -237,24 +237,18 @@ class SpendingViewModel @Inject constructor(
     /** Running totals by day, this month against last. */
     private val pace = combine(month, personId) { m, p -> m to p }.flatMapLatest { (m, p) ->
         val ids = p?.let { setOf(it) }
-        fun spentIn(target: YearMonth) = transactionRepository.search(
-            TransactionFilter(
-                types = setOf(TransactionType.EXPENSE),
-                dateFrom = target.atDay(1),
-                dateTo = target.atEndOfMonth(),
-                personIds = ids.orEmpty(),
-            ),
-        )
+        // Counted as Spent counts it — a broken-down payment by its parts —
+        // so the line ends where the total does.
+        fun spentIn(target: YearMonth) = transactionRepository.observeDailySpending(target.atDay(1), target.atEndOfMonth(), ids)
         combine(spentIn(m), spentIn(m.minusMonths(1))) { now, before ->
             val days = m.lengthOfMonth()
             // This month runs to today; a past month runs to its end.
             val upTo = if (m == DateUtils.currentYearMonth()) DateUtils.today().dayOfMonth else days
-            fun running(rows: List<com.rhys.financetracker.data.local.projection.TransactionWithDetails>, length: Int): List<Long> {
+            fun running(rows: List<com.rhys.financetracker.data.local.projection.DayTotal>, length: Int): List<Long> {
                 val byDay = LongArray(length)
-                // The same payments the Spent total counts, so the line ends where it does.
-                rows.filterNot { it.isPersonTransfer || it.transaction.isOneOff || it.categoryKind == com.rhys.financetracker.domain.model.CategoryKind.SAVING }.forEach { row ->
-                    val day = row.transaction.date.dayOfMonth
-                    if (day in 1..length) byDay[day - 1] += row.transaction.amountMinor
+                rows.forEach { row ->
+                    val day = row.date.dayOfMonth
+                    if (day in 1..length) byDay[day - 1] += row.totalMinor
                 }
                 var total = 0L
                 return byDay.map { total += it; total }
@@ -435,7 +429,7 @@ fun SpendingScreen(
 
             item {
                 Column {
-                    SpentHeadline(state)
+                    SpentHeadline(state, graphs)
                     com.rhys.financetracker.ui.components.TipCard(
                         com.rhys.financetracker.domain.tips.TipPlace.SPENDING,
                         modifier = Modifier.padding(top = 14.dp),
@@ -565,9 +559,17 @@ fun SpendingScreen(
 
 /** "£1,234.56 spent" with how it compares with last month. */
 @Composable
-private fun SpentHeadline(state: SpendingState) {
+private fun SpentHeadline(state: SpendingState, graphs: SpendingGraphs) {
     val spent = state.totals.expenseMinor
-    val diff = spent - state.lastMonthSpentMinor
+    // Part-way through this month, compared with last month by the same
+    // day: on the 5th, "£1,400 less than last month" was only the date.
+    val partMonth = state.isCurrentMonth && graphs.paceThis.isNotEmpty() && graphs.paceLast.isNotEmpty()
+    val before = if (partMonth) {
+        graphs.paceLast[minOf(graphs.paceThis.size, graphs.paceLast.size) - 1]
+    } else {
+        state.lastMonthSpentMinor
+    }
+    val diff = spent - before
     Column {
         Text(
             text = com.rhys.financetracker.ui.components.animatedMoney(spent),
@@ -577,15 +579,15 @@ private fun SpentHeadline(state: SpendingState) {
         Text(
             text = buildString {
                 append("spent · ${Money.format(state.totals.incomeMinor)} came in")
-                if (state.lastMonthSpentMinor > 0L && diff != 0L) {
+                if (before > 0L && diff != 0L) {
                     append(" · ")
                     append(Money.format(kotlin.math.abs(diff)))
                     append(if (diff > 0) " more" else " less")
-                    append(" than last month")
+                    append(if (partMonth) " than by this day last month" else " than last month")
                 }
             },
             style = MaterialTheme.typography.bodyMedium,
-            color = if (diff > 0 && state.lastMonthSpentMinor > 0L) {
+            color = if (diff > 0 && before > 0L) {
                 FinanceTheme.colors.expense
             } else {
                 MaterialTheme.colorScheme.onSurfaceVariant

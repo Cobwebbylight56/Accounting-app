@@ -64,4 +64,16 @@ class ClaudeTextTest {
         assertEquals(ClaudeModel.OPUS, ClaudeModel.byId("no-such-model"))
         assertEquals(ClaudeModel.HAIKU, ClaudeModel.byId("claude-haiku-5-5"))
     }
+
+    @Test
+    fun `numbers written in other ways are masked too`() {
+        assertEquals("GB•• ••6819", ClaudeText.maskNumbers("GB29 NWBK 6016 1331 9268 19"))
+        assertEquals("To GB•• ••6819", ClaudeText.maskNumbers("To GB29NWBK60161331926819"))
+        assertEquals("Acc ••6684", ClaudeText.maskNumbers("Acc 2164 6684"))
+        assertEquals("A/C ••6684", ClaudeText.maskNumbers("A/C 2164-6684"))
+        assertEquals("Amex ••8431", ClaudeText.maskNumbers("Amex 3714 496353 98431"))
+        assertEquals("FPS SAM ••••••", ClaudeText.maskNumbers("FPS SAM 070806"))
+        // Money and dates stay as they are.
+        assertEquals("£120000 saved, 1,200.00 out, 2025 to 2026", ClaudeText.maskNumbers("£120000 saved, 1,200.00 out, 2025 to 2026"))
+    }
 }

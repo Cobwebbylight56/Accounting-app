@@ -31,10 +31,14 @@ interface SplitDao {
 
     @Query(
         """
-        SELECT transaction_id, SUM(amount_minor) AS total_minor
-        FROM transaction_splits
-        WHERE transaction_id IN (:transactionIds) AND category_id IN (:categoryIds)
-        GROUP BY transaction_id
+        SELECT s.transaction_id AS transaction_id, SUM(s.amount_minor) AS total_minor
+        FROM transaction_splits s
+        JOIN transactions t ON t.id = s.transaction_id
+        WHERE s.transaction_id IN (:transactionIds)
+          -- "The rest of the shop" has no category of its own: it's the
+          -- payment's, as the totals (PARTS) count it.
+          AND COALESCE(s.category_id, t.category_id) IN (:categoryIds)
+        GROUP BY s.transaction_id
         """,
     )
     suspend fun sharesIn(transactionIds: List<Long>, categoryIds: Set<Long>): List<SplitShare>

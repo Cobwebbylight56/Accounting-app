@@ -72,6 +72,8 @@ class ReceiptRepository @Inject constructor(
         // Receipts shared into the app, and the copy made to read a PDF.
         File(context.cacheDir, "shared").deleteRecursively()
         File(context.cacheDir, "receipt.pdf").delete()
+        // Exported payment lists waiting to be shared.
+        File(context.cacheDir, "exports").deleteRecursively()
     }
 
     /** The exact words of a receipt that came as words, kept beside its picture. */

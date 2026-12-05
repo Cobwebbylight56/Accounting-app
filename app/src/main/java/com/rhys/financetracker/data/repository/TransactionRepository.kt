@@ -82,6 +82,10 @@ class TransactionRepository @Inject constructor(
         transactionDao.observeIncomeExpense(start, end, accountId, personIds == null, personIds.orEmpty().toList())
             .map { it ?: IncomeExpenseTotals.EMPTY }
 
+    /** Spending by day, counted as Spent counts it. */
+    fun observeDailySpending(start: LocalDate, end: LocalDate, personIds: Set<Long>? = null) =
+        transactionDao.observeDailySpending(start, end, personIds == null, personIds.orEmpty().toList())
+
     fun observeCategoryTotals(
         type: TransactionType,
         start: LocalDate,

@@ -756,6 +756,15 @@ class DashboardViewModel @Inject constructor(
                         personIds = currentScope.personIds,
                     ),
                 ) { entries, lastMonth ->
+                    // A broken-down payment counts only its part here, as the
+                    // slice that was tapped counts it.
+                    val categoryIds = (selection.members ?: setOfNotNull(selection.categoryId))
+                    val shares = transactionRepository.splitSharesIn(
+                        entries.filter { it.splitCount > 0 }.map { it.transaction.id },
+                        categoryIds,
+                    )
+                    fun counted(entry: TransactionWithDetails): Long =
+                        if (entry.splitCount == 0 || categoryIds.isEmpty()) entry.transaction.amountMinor else shares[entry.transaction.id] ?: 0L
                     CategoryDetail(
                         categoryId = selection.categoryId,
                         name = selection.name,
@@ -763,7 +772,7 @@ class DashboardViewModel @Inject constructor(
                         month = month,
                         transactions = entries,
                         // A one-off is listed, but left out of the total as the chart leaves it out.
-                        totalMinor = entries.filterNot { it.transaction.isOneOff }.sumOf { it.transaction.amountMinor },
+                        totalMinor = entries.filterNot { it.transaction.isOneOff }.sumOf { counted(it) },
                         previousMonthTotalMinor = lastMonth
                             .filter { it.categoryId in (selection.members ?: setOf(selection.categoryId)) }
                             .sumOf { it.totalMinor },

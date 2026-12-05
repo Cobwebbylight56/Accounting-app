@@ -94,7 +94,15 @@ class MainActivity : FragmentActivity() {
             // With the lock on, the recent-apps preview shows nothing of the
             // money; screenshots still work.
             LaunchedEffect(settings.isLockEnabled) {
-                if (android.os.Build.VERSION.SDK_INT >= 33) setRecentsScreenshotEnabled(!settings.isLockEnabled)
+                if (android.os.Build.VERSION.SDK_INT >= 33) {
+                    setRecentsScreenshotEnabled(!settings.isLockEnabled)
+                } else if (settings.isLockEnabled) {
+                    // Android 12 and older can only hide the preview by
+                    // keeping the screen private, screenshots included.
+                    window.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
+                } else {
+                    window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
+                }
             }
             var introDone by rememberSaveable { mutableStateOf(!freshStart) }
             val reduceMotion = com.rhys.financetracker.ui.components.rememberReduceMotion()

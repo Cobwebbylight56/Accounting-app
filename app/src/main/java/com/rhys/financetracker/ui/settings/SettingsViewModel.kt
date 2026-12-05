@@ -257,6 +257,9 @@ class SettingsViewModel @Inject constructor(
     fun clearAllData() = busy {
         seedRepository.clearAllData().errorMessageOrNull() ?: run {
             runCatching { receiptRepository.deleteAllFiles() }
+            // The copy kept to undo a restore is the whole household too.
+            backupManager.forgetUndoCopy()
+            canUndoRestore.value = false
             claudeChat.newChat()
             "All data cleared"
         }

@@ -110,8 +110,8 @@ fun SortEverythingScreen(
                 Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text("Which account", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
                     Step(
-                        "Card payments go on the card they were paid with — a Google Wallet tap on the " +
-                            "Zopa card goes on the Zopa card, not the current account.",
+                        "Card payments go on the card they were paid with — a Google Wallet tap on a " +
+                            "credit card goes on that card, not the current account.",
                     )
                     Step("Payments added twice, or on the wrong account, by an older version are put right.")
                     Text("Moves, not spending", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
@@ -119,7 +119,7 @@ fun SortEverythingScreen(
                         "Payments that name another of your accounts — by its name, or its sort code and " +
                             "account number — become moves to it: the saver goes up, the card comes down.",
                     )
-                    Step("Money between the two of you — \"EVANS RHYS\" — is a move, not spending.")
+                    Step("Money between the two of you — a payment to your partner by name — is a move, not spending.")
                     Step("Money in and out of savers is filed as savings.")
                     Text("Categories", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
                     Step(

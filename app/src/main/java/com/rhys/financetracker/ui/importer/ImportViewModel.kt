@@ -717,6 +717,11 @@ class ImportViewModel @Inject constructor(
                         balanceNote = balanceNote,
                         foundBills = bills,
                         chosenBills = bills.filter { it.isConfirmed }.map { it.name }.toSet(),
+                        unsortedAdded = current.candidates.count { row ->
+                            row.isSelected && !row.isAlreadyPresent && row.target == ImportTarget.TRANSACTION &&
+                                row.transferAccountId == null && row.transactionType == TransactionType.EXPENSE &&
+                                (row.categoryName.isNullOrBlank() || row.categoryName in com.rhys.financetracker.data.importer.Refiling.VAGUE)
+                        },
                     )
                 }
                 is AppResult.Failure -> _state.value = _state.value.copy(
@@ -920,6 +925,8 @@ enum class ImportStep { CHOOSE_FILE, MAP, REVIEW, DONE }
 
 data class ImportState(
     val step: ImportStep = ImportStep.CHOOSE_FILE,
+    /** Payments just added that the app couldn't give a category: offered for sorting on the done page. */
+    val unsortedAdded: Int = 0,
     val workbook: WorkbookData? = null,
     val selectedSheetIndex: Int = 0,
     val mapping: ImportMapping? = null,

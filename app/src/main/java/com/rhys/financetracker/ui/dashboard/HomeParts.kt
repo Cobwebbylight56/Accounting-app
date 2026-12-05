@@ -108,7 +108,7 @@ internal fun Avatar(
     }
 }
 
-/** The top of Home: menu, picture, "Hello Rhys", and the button to arrange the cards. */
+/** The top of Home: menu, picture, "Hello Sam", what's safe to spend, and the button to arrange the cards. */
 @Composable
 internal fun HomeHeader(
     state: DashboardState,
@@ -144,11 +144,24 @@ internal fun HomeHeader(
                     style = MaterialTheme.typography.headlineMedium,
                     fontWeight = FontWeight.SemiBold,
                 )
-                Text(
-                    text = if (person == null) "Your shared money" else "Welcome back!",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+                // The answer Home is opened for, first: what can be spent
+                // before the money next comes in. The working is lower down.
+                val payday = state.untilPayday
+                if (payday != null) {
+                    Text(
+                        text = (payday.payday?.let { "Safe to spend until ${DateUtils.formatShort(it)}" } ?: "Safe to spend this month") +
+                            ": " + Money.format(payday.leftMinor),
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = if (payday.leftMinor < 0L) FinanceTheme.colors.negative else MaterialTheme.colorScheme.primary,
+                    )
+                } else {
+                    Text(
+                        text = if (person == null) "Your shared money" else "Welcome back!",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
             }
             IconButton(onClick = onCustomise) {
                 Icon(Icons.Outlined.Tune, contentDescription = "Choose what Home shows")

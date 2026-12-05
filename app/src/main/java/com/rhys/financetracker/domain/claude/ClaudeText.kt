@@ -18,10 +18,32 @@ object ClaudeText {
      */
     fun maskNumbers(text: String): String = text
         .replace(CARD_IN_GROUPS) { "••" + it.value.takeLast(4) }
+        .replace(AMEX_IN_GROUPS) { "••" + it.value.takeLast(4) }
         .replace(LABELLED_SORT_CODE) { it.groupValues[1] + " ••-••-••" }
         .replace(SORT_CODE_BEFORE_ACCOUNT, "••••••")
         .replace(SORT_CODE_SPLIT, "••-••-••")
+        // After sort codes, so "SC070806 AC21646684" isn't taken for one.
+        .replace(IBAN) { it.value.take(2) + "•• ••" + it.value.filter { c -> c.isLetterOrDigit() }.takeLast(4) }
+        .replace(LABELLED_SPLIT_ACCOUNT) { it.groupValues[1] + " ••" + it.value.takeLast(4) }
         .replace(LONG_NUMBER) { "••" + it.value.takeLast(4) }
+        .replace(SORT_CODE_AFTER_PAYMENT) { it.groupValues[1] + "••••••" }
+
+    /** An Amex card number, 4-6-5: "3714 496353 98431". */
+    private val AMEX_IN_GROUPS = Regex("""(?<!\d)\d{4}([ -])\d{6}\1\d{5}(?!\d)""")
+
+    /** An IBAN, spaced or not: "GB29 NWBK 6016 1331 9268 19", "GB29NWBK60161331926819". */
+    private val IBAN = Regex("""\b[A-Z]{2}\d{2}(?: ?[A-Z0-9]{4}){3,7}(?: ?[A-Z0-9]{1,3})?\b""")
+
+    /** An account number split in two after its label: "Acc 2164 6684", "A/C 2164-6684". */
+    private val LABELLED_SPLIT_ACCOUNT = Regex("""(?i)\b(acc(?:ount)?(?:\s*no\.?)?|a/c)\s*:?\s*\d{4}[ -]\d{4}(?!\d)""")
+
+    /**
+     * Six digits after a payment's kind and a name or two — a sort code with
+     * no account number beside it: "FPS SAM 070806". Not any six digits: a
+     * reference ("DISCOUNT 123456") stays as written.
+     */
+    private val SORT_CODE_AFTER_PAYMENT =
+        Regex("""(?i)(\b(?:FPS|FPO|FP|BGC|TFR|STO|SO|BACS|BP)\b(?:\s+[A-Za-z]+){0,3}\s+)\d{6}(?![\d.,])""")
 
     /** "4462 1234 5678 9012", "4462-1234-5678-9012". */
     private val CARD_IN_GROUPS = Regex("""(?<!\d)\d{4}([ -])\d{4}\1\d{4}\1\d{4}(?!\d)""")
