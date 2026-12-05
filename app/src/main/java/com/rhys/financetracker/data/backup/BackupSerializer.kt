@@ -79,6 +79,7 @@ class BackupSerializer @Inject constructor() {
         putOpt("personId", account.personId)
         put("openingBalanceMinor", account.openingBalanceMinor)
         put("openingBalanceDate", account.openingBalanceDate.toString())
+        put("balanceReadAt", account.balanceReadAt)
         put("currencyCode", account.currencyCode)
         put("overdraftLimitMinor", account.overdraftLimitMinor)
         putOpt("lowBalanceThresholdMinor", account.lowBalanceThresholdMinor)
@@ -106,6 +107,8 @@ class BackupSerializer @Inject constructor() {
             personId = json.optLongOrNull("personId"),
             openingBalanceMinor = json.optLong("openingBalanceMinor", 0L),
             openingBalanceDate = json.optDate("openingBalanceDate") ?: LocalDate.now(),
+            // Older backups don't say: read when last saved, as the upgrade has it.
+            balanceReadAt = json.optLong("balanceReadAt", json.optLong("updatedAt", 0L)),
             currencyCode = json.optString("currencyCode", "GBP"),
             overdraftLimitMinor = json.optLong("overdraftLimitMinor", 0L),
             lowBalanceThresholdMinor = json.optLongOrNull("lowBalanceThresholdMinor"),

@@ -746,8 +746,10 @@ class PdfStatementParserTest {
 
     @Test
     fun `a payee starting with two digits isn't taken for last year`() {
-        // "25 HOUR GARAGE" on a 2026 statement: 25 is the payee, not 2025.
-        assertEquals(LocalDate.of(2026, 3, 1), PdfStatementParser.leadingDate("01 Mar 25 HOUR GARAGE 42.15", 2026))
+        // "24 HOUR GARAGE" on a 2026 statement: 24 is the payee, not 2024.
+        assertEquals(LocalDate.of(2026, 3, 1), PdfStatementParser.leadingDate("01 Mar 24 HOUR GARAGE 42.15", 2026))
+        // An annual statement's first rows are the year before, in any month.
+        assertEquals(LocalDate.of(2025, 4, 15), PdfStatementParser.leadingDate("15 Apr 25 INTEREST 1.20", 2026))
         // A statement over New Year still reads December as the year before.
         assertEquals(LocalDate.of(2025, 12, 28), PdfStatementParser.leadingDate("28 Dec 25 TESCO 12.50", 2026))
         assertEquals(LocalDate.of(2027, 1, 2), PdfStatementParser.leadingDate("02 Jan 27 TESCO 12.50", 2026))

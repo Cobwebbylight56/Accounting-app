@@ -631,7 +631,6 @@ class ImportViewModel @Inject constructor(
         refreshCandidates(_state.value)
     }
 
-    /** Step 3: write the selected rows. */
     /** What a statement's gaps come to, said once for Needs a look. */
     private fun gapNote(check: StatementCheck): String {
         val gap = check.gaps.first()
@@ -645,6 +644,7 @@ class ImportViewModel @Inject constructor(
         }
     }
 
+    /** Step 3: write the selected rows. */
     fun applyImport() {
         viewModelScope.launch {
             _state.value = _state.value.copy(isBusy = true)
@@ -663,7 +663,11 @@ class ImportViewModel @Inject constructor(
                         // it isn't lost once Import is pressed; one that adds
                         // up clears the last statement's.
                         val check = current.check
+                        // Only the latest statement speaks for the account: an
+                        // older one brought in later neither sets nor clears it.
+                        val older = check.lastDate != null && before != null && check.lastDate.isBefore(before.openingBalanceDate)
                         when {
+                            older -> Unit
                             check.isProvenComplete -> settingsRepository.setBalanceGap(account.id, null)
                             check.canBeChecked -> settingsRepository.setBalanceGap(account.id, gapNote(check))
                         }
@@ -843,13 +847,17 @@ class ImportViewModel @Inject constructor(
         viewModelScope.launch {
             _state.value = _state.value.copy(isBusy = true)
             when (val result = importHistory.undo(batchId)) {
-                is AppResult.Success -> _state.value = _state.value.copy(
+                is AppResult.Success -> {
+                    // What it said about the statement goes with it.
+                    _state.value.chosenAccount?.let { settingsRepository.setBalanceGap(it.id, null) }
+                    _state.value = _state.value.copy(
                     isBusy = false,
                     importBatchId = null,
                     undoneNote = "Import undone: ${result.data.removed} " +
                         (if (result.data.removed == 1) "payment" else "payments") + " taken out" +
                         (if (result.data.balanceRestored) ", and the balance put back as it was." else "."),
-                )
+                    )
+                }
                 is AppResult.Failure -> _state.value = _state.value.copy(isBusy = false, error = result.message)
             }
         }

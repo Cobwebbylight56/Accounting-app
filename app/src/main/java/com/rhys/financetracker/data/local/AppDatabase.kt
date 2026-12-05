@@ -88,7 +88,7 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun budgetDao(): com.rhys.financetracker.data.local.dao.BudgetDao
 
     companion object {
-        const val DATABASE_VERSION = 17
+        const val DATABASE_VERSION = 18
         const val DATABASE_NAME = "finance_tracker.db"
     }
 }

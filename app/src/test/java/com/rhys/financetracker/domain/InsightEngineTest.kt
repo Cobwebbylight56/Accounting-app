@@ -253,14 +253,31 @@ class InsightEngineTest {
         )
         val forecast = Forecast.EMPTY.copy(
             monthsOfHistory = 3,
-            firstShortfallMonth = java.time.YearMonth.of(2026, 6),
+            firstShortfallMonth = java.time.YearMonth.of(2026, 5),
             typicalMonthlyNetMinor = -20_000L,
             monthlyProjection = listOf(month(4, 20_000L), month(5, -10_000L), month(6, -60_000L)),
         )
         val shortfall = engine.forecastAdvice(forecast).first { it.id == "shortfall" }
         assertEquals(InsightSeverity.ACT, shortfall.severity)
-        assertTrue(shortfall.message.contains("June 2026"))
+        assertTrue(shortfall.message.contains("May 2026"))
         assertTrue(shortfall.message.contains("£200.00"))
+    }
+
+    @Test
+    fun `a balance that keeps falling asks for the least that keeps it above nothing`() {
+        // Short by £50 now, and down to −£2,250 in a year: £187.50 a month
+        // from now on is enough, not £2,250 this month.
+        fun month(m: Int, closing: Long) = com.rhys.financetracker.domain.insight.ProjectedMonth(
+            java.time.YearMonth.of(2026, 1).plusMonths(m.toLong()), 0L, 0L, 0L, closing, isProjected = true,
+        )
+        val forecast = Forecast.EMPTY.copy(
+            monthsOfHistory = 3,
+            firstShortfallMonth = java.time.YearMonth.of(2026, 1),
+            typicalMonthlyNetMinor = -20_000L,
+            monthlyProjection = (0 until 12).map { m -> month(m, -5_000L - 20_000L * m) },
+        )
+        val shortfall = engine.forecastAdvice(forecast).first { it.id == "shortfall" }
+        assertTrue(shortfall.message, shortfall.message.contains("£187.50"))
     }
 
     @Test

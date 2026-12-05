@@ -82,7 +82,7 @@ class InsightRepository @Inject constructor(
             // The month the records start in, if they start part-way through
             // it, holds half a month of spending: averaged in, it made every
             // month look cheaper than it is.
-            val first = transactionDao.earliestDate()
+            val first = transactionDao.earliestDateFor(accountId, personId)
             if (first == null || first.dayOfMonth <= PART_MONTH_GRACE_DAYS) {
                 months
             } else {

@@ -23,6 +23,8 @@ object RepaymentPairing {
         val name: String,
         /** The day its balance was given for: rows on it are inside that figure. */
         val balanceDate: LocalDate,
+        /** When that balance was read: an alert on the day added after it counts. */
+        val balanceReadAt: Long = 0L,
     )
 
     /** One entry, as the pairing sees it. */
@@ -38,6 +40,7 @@ object RepaymentPairing {
         val categoryName: String?,
         /** Filed by the user: left as they put it, unless filed as a repayment. */
         val categoryByUser: Boolean,
+        val createdAt: Long = 0L,
     )
 
     sealed interface Step {
@@ -67,12 +70,12 @@ object RepaymentPairing {
             .sortedBy { it.date }
         for (income in incomes) {
             val card = owedById.getValue(income.accountId)
-            val counts = counts(income.date, income.source, card)
+            val counts = counts(income, card)
             fun near(other: Entry) = other.id !in used && other.amountMinor == income.amountMinor &&
                 abs(other.date.toEpochDay() - income.date.toEpochDay()) <= MARGIN_DAYS &&
                 // A move dated the other side of the card's balance day would
                 // change what the card's balance comes to.
-                counts(other.date, other.source, card) == counts
+                counts(other, card) == counts
 
             val moved = entries.filter { it.type == TransactionType.TRANSFER && it.transferAccountId == card.id && near(it) }
                 .minByOrNull { abs(it.date.toEpochDay() - income.date.toEpochDay()) }
@@ -176,8 +179,13 @@ object RepaymentPairing {
         OwnAccountMatcher.nameScore(card.name, TransactionFingerprint.normaliseDescription(entry.description)) != null
 
     /** Whether an entry on [date] moves the card's balance: see AccountDao.COUNTS. */
-    private fun counts(date: LocalDate, source: RecordSource, card: Owed): Boolean =
-        date.isAfter(card.balanceDate) || (date == card.balanceDate && source == RecordSource.MANUAL)
+    private fun counts(entry: Entry, card: Owed): Boolean =
+        entry.date.isAfter(card.balanceDate) || (
+            entry.date == card.balanceDate && (
+                entry.source == RecordSource.MANUAL ||
+                    (entry.source == RecordSource.LIVE && entry.createdAt > card.balanceReadAt)
+                )
+            )
 
     private const val CREDIT = "Credit & loans"
     private const val REFUNDS = "Refunds"

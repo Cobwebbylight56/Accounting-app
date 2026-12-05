@@ -127,6 +127,21 @@ class RepaymentPairingTest {
     }
 
     @Test
+    fun `a card app's alert after the balance was read counts, so a move from before isn't paired with it`() {
+        // Balance read on 9 March at 10:00; the "payment received" alert came
+        // at 11:00 that day, so it moves the card on. The bank's move on the
+        // 8th is inside the balance: pairing them would change the card.
+        val early = RepaymentPairing.Owed(capitalOne, "Capital One", LocalDate.of(2026, 3, 9), balanceReadAt = 10_000L)
+        val alert = entry(10, capitalOne, TransactionType.INCOME, 3_999, 9, "Payment received")
+            .copy(source = RecordSource.LIVE, createdAt = 11_000L)
+        val steps = find(alert, entry(20, nationwide, TransactionType.EXPENSE, 3_999, 8, "CAPITAL ONE"), owed = listOf(early))
+        assertTrue(steps.isEmpty())
+        // The same alert in before the balance was read is inside it too: paired.
+        val inside = find(alert.copy(createdAt = 9_000L), entry(20, nationwide, TransactionType.EXPENSE, 3_999, 8, "CAPITAL ONE"), owed = listOf(early))
+        assertEquals(listOf(Step.Paired(incomeId = 10, expenseId = 20, owedId = capitalOne)), inside)
+    }
+
+    @Test
     fun `a bank payment naming the card pays it, with or without the card's statement`() {
         val car = RepaymentPairing.Owed(9, "car", LocalDate.of(2026, 1, 1))
         val named = RepaymentPairing.namedRepayments(

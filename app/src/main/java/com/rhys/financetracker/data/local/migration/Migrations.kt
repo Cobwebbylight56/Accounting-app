@@ -573,9 +573,20 @@ object Migrations {
         db.execSQL("CREATE INDEX IF NOT EXISTS `index_budget_shares_person_id` ON `budget_shares` (`person_id`)")
     }
 
+    /**
+     * Version 18 keeps when each account's balance was read, so a bank alert
+     * on the balance date counts only if it came after. Existing balances
+     * were last set when the account was last saved.
+     */
+    val MIGRATION_17_18 = Migration(17, 18) { db ->
+        db.execSQL("ALTER TABLE `accounts` ADD COLUMN `balance_read_at` INTEGER NOT NULL DEFAULT 0")
+        db.execSQL("UPDATE `accounts` SET `balance_read_at` = `updated_at`")
+    }
+
     val ALL: Array<Migration> = arrayOf(
         MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7,
         MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13,
         MIGRATION_13_14, MIGRATION_14_15, MIGRATION_15_16, MIGRATION_16_17,
+        MIGRATION_17_18,
     )
 }

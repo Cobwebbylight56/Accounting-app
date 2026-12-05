@@ -515,15 +515,18 @@ class InsightEngine @Inject constructor() {
     }
 
     /**
-     * How much less a month would keep the balance above nothing: the
-     * lowest it reaches, spread over the months until then — not the usual
-     * month's surplus, which has nothing to do with the gap.
+     * The smallest cut a month, from now on, that keeps the balance above
+     * nothing in every month ahead: each month's gap shared over the months
+     * up to it, and the largest of those. Not the lowest point spread only to
+     * the first shortfall, which asked for far too much when it kept falling.
      */
     private fun shortfallFix(forecast: Forecast, month: java.time.YearMonth): String {
-        val upTo = forecast.monthlyProjection.indexOfFirst { it.month == month }
-        val lowest = forecast.monthlyProjection.minOfOrNull { it.closingBalanceMinor }
-        if (upTo < 0 || lowest == null || lowest >= 0) return "Spending less before then would close the gap."
-        val monthsUntil = (upTo + 1).toLong()
-        return "Bringing spending down by ${Money.format((-lowest + monthsUntil - 1) / monthsUntil)} a month until then would close the gap."
+        val cut = forecast.monthlyProjection.mapIndexedNotNull { index, projected ->
+            val gap = -projected.closingBalanceMinor
+            if (gap <= 0L) null else (gap + index) / (index + 1)
+        }.maxOrNull()
+        if (cut == null) return "Spending less before then would close the gap."
+        return "Spending ${Money.format(cut)} a month less from now on would keep it above nothing."
     }
+
 }

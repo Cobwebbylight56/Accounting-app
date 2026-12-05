@@ -1005,9 +1005,10 @@ object PdfStatementParser {
             val (d, name, y) = match.destructured
             val month = MONTHS[name.lowercase().take(3)] ?: return null
             val year = y.toInt().let { if (it < 100) 2000 + it else it }
-            // A two-digit "year" that isn't the statement's own is the start of
-            // the description ("01 Mar 25 HOUR GARAGE"), not a year — unless
-            // the statement runs over New Year and the month is that turn.
+            // A two-digit "year" more than a year from the statement's is the
+            // start of the description ("01 Mar 24 HOUR GARAGE" on a 2026
+            // statement), not a year. Within a year it's taken as one: an annual
+            // statement's first rows are the year before, in any month.
             val stray = y.length == 2 && fallbackYear != null && fallbackYear != ANY_YEAR &&
                 !twoDigitYearFits(year, month, fallbackYear)
             val actualYear = if (stray) fallbackYear!! else year
@@ -1026,13 +1027,10 @@ object PdfStatementParser {
         return null
     }
 
-    /** A two-digit year is the statement's, or next to it across New Year. */
-    private fun twoDigitYearFits(year: Int, month: Int, statementYear: Int): Boolean = when (year) {
-        statementYear -> true
-        statementYear - 1 -> month >= 11
-        statementYear + 1 -> month <= 2
-        else -> false
-    }
+    /** A two-digit year is the statement's, or the one either side of it. */
+    @Suppress("UNUSED_PARAMETER")
+    private fun twoDigitYearFits(year: Int, month: Int, statementYear: Int): Boolean =
+        kotlin.math.abs(year - statementYear) <= 1
 
     /**
      * A year for rows that do not carry one, taken from anywhere in the

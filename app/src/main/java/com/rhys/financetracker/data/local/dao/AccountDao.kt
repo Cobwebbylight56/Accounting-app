@@ -32,16 +32,16 @@ interface AccountDao {
          * its balance date — "on 21 October there was £2,964.81". Anything
          * dated before then is already inside that figure, so a statement
          * reaching back further must not add it again. Anything after it
-         * moves the balance on. On the day itself, only what was typed in by
-         * hand or added from a bank alert counts: a statement's rows for that
-         * day are in the figure. A balance read from the bank on the day takes
-         * off what of those was already there (TransactionDao.manualNetOn), so
-         * a payment alerted after the bank said the balance still comes off it.
+         * moves the balance on. On the day itself, what was typed in by hand
+         * counts — a statement's rows for that day are in the figure — and so
+         * does a bank alert added after the balance was read: the payment the
+         * bank told you about after it told you the balance. One added before
+         * is already in it, and stays so whatever later becomes of it.
          */
-        const val COUNTS = """(t.date > a.opening_balance_date OR (t.date = a.opening_balance_date AND t.source IN ('MANUAL', 'LIVE')))"""
+        const val COUNTS = """(t.date > a.opening_balance_date OR (t.date = a.opening_balance_date AND (t.source = 'MANUAL' OR (t.source = 'LIVE' AND t.created_at > a.balance_read_at))))"""
 
         /** [COUNTS], for the second alias used for transfers in. */
-        const val TRANSFER_IN_COUNTS = """(t2.date > a.opening_balance_date OR (t2.date = a.opening_balance_date AND t2.source IN ('MANUAL', 'LIVE')))"""
+        const val TRANSFER_IN_COUNTS = """(t2.date > a.opening_balance_date OR (t2.date = a.opening_balance_date AND (t2.source = 'MANUAL' OR (t2.source = 'LIVE' AND t2.created_at > a.balance_read_at))))"""
     }
 
     @Query(
@@ -175,7 +175,7 @@ interface AccountDao {
     @Query(
         """
         UPDATE accounts SET opening_balance_minor = :balanceMinor,
-            opening_balance_date = :asOf, updated_at = :updatedAt
+            opening_balance_date = :asOf, updated_at = :updatedAt, balance_read_at = :updatedAt
         WHERE id = :accountId
         """,
     )

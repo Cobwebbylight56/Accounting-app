@@ -1224,6 +1224,11 @@ so Available and Left until payday are the bank's figures. This needs Live
 payments switched on. It's only for accounts you spend from or save in, never
 a card's balance, which is what you owe.
 
+The app keeps when each balance was read — from an alert, a statement, or
+typed in. On that day, only alerts that came in after it move the balance on:
+the ones before are already inside the bank's figure, and stay so even when a
+statement later replaces them.
+
 **Setting it yourself.** On a person's page, **Wage**: choose the account it's
 paid into, the take-home each month, and the day (**Last day** of the month or
 a date). It's then paid in by itself on that day, so the month is right before

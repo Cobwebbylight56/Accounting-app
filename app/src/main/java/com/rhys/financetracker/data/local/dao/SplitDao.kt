@@ -34,10 +34,13 @@ interface SplitDao {
         SELECT s.transaction_id AS transaction_id, SUM(s.amount_minor) AS total_minor
         FROM transaction_splits s
         JOIN transactions t ON t.id = s.transaction_id
+        LEFT JOIN categories pc ON pc.id = t.category_id
         WHERE s.transaction_id IN (:transactionIds)
           -- "The rest of the shop" has no category of its own: it's the
-          -- payment's, as the totals (PARTS) count it.
-          AND COALESCE(s.category_id, t.category_id) IN (:categoryIds)
+          -- payment's, as the totals (PARTS) count it. Money filed as savings
+          -- or a transfer is that, whatever parts it was once broken into.
+          AND (CASE WHEN pc.kind IN ('SAVING', 'TRANSFER') THEN t.category_id
+                    ELSE COALESCE(s.category_id, t.category_id) END) IN (:categoryIds)
         GROUP BY s.transaction_id
         """,
     )

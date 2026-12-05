@@ -36,7 +36,7 @@ class RepaymentRepository @Inject constructor(
     suspend fun countOnce(today: LocalDate = DateUtils.today()): Int {
         val accounts = accountDao.getAllActive()
         val owed = accounts.filter { it.holding == Holding.OWED }
-            .map { RepaymentPairing.Owed(it.id, it.name, it.openingBalanceDate) }
+            .map { RepaymentPairing.Owed(it.id, it.name, it.openingBalanceDate, it.balanceReadAt) }
         if (owed.isEmpty()) return 0
         val now = Instant.now().toEpochMilli()
         bringBackUnpaired(owed.map { it.id }.toSet(), now)
@@ -55,6 +55,7 @@ class RepaymentRepository @Inject constructor(
                 source = row.source,
                 categoryName = row.categoryId?.let { categories[it] },
                 categoryByUser = row.categoryByUser,
+                createdAt = row.createdAt,
             )
         }
         val payFrom = accounts.filter { it.holding != Holding.OWED }

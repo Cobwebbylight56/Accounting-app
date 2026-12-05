@@ -47,19 +47,29 @@ class LiveBalanceTest {
         val account = db.accountDao().insert(
             AccountEntity(name = "Current account", type = AccountType.CURRENT, personId = null, colorHex = "#000000", openingBalanceDate = today.minusDays(5)),
         )
-        fun live(amount: Long, hash: String) = TransactionEntity(
+        fun live(amount: Long, hash: String, at: Long) = TransactionEntity(
             amountMinor = amount, type = TransactionType.EXPENSE, date = today, description = "TESCO",
-            accountId = account, source = RecordSource.LIVE, importHash = hash,
+            accountId = account, source = RecordSource.LIVE, importHash = hash, createdAt = at,
         )
 
         // £12 alerted in the morning, then the bank says £1,000 is left.
-        db.transactionDao().insert(live(1_200, "live:a"))
-        val onTop = db.transactionDao().manualNetOn(account, today)
-        db.accountDao().setBalanceAsOf(account, 100_000 - onTop, today, 0L)
+        val morning = db.transactionDao().insert(live(1_200, "live:a", at = 1_000L))
+        db.accountDao().setBalanceAsOf(account, 100_000, today, 2_000L)
         assertEquals(100_000L, db.accountDao().getBalanceAsOf(account, today))
 
         // £5 alerted in the afternoon comes off what the bank said.
-        db.transactionDao().insert(live(500, "live:b"))
+        db.transactionDao().insert(live(500, "live:b", at = 3_000L))
         assertEquals(99_500L, db.accountDao().getBalanceAsOf(account, today))
+
+        // The statement later replaces the morning's alert: the balance
+        // already had it, and still does — nothing moves.
+        val replaced = db.transactionDao().getById(morning)!!.copy(source = RecordSource.STATEMENT)
+        db.transactionDao().update(replaced)
+        assertEquals(99_500L, db.accountDao().getBalanceAsOf(account, today))
+
+        // A balance typed in for yesterday, the next morning: yesterday's
+        // alerts, all in before it was read, don't count again.
+        db.accountDao().setBalanceAsOf(account, 90_000, today, 4_000L)
+        assertEquals(90_000L, db.accountDao().getBalanceAsOf(account, today))
     }
 }

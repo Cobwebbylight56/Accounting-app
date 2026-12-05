@@ -526,8 +526,6 @@ class DashboardViewModel @Inject constructor(
      * Money already promised to bills between today and the end of the month.
      * Recomputed whenever any recurring rule changes.
      */
-    private val committed: Flow<Long> = recurringRepository.observeAll()
-        .map { recurringRepository.remainingThisMonthMinor() }
 
     /**
      * The dashboard needs more sources than `combine`'s typed overloads take, so
@@ -550,7 +548,9 @@ class DashboardViewModel @Inject constructor(
             externalDataRepository.observeGrouped(),
             visibleMonth,
             scope,
-            committed,
+            // Kept in place so the positions below don't move; bills still
+            // due are worked out from the rules (billsStillDue).
+            kotlinx.coroutines.flow.flowOf(Unit),
             insightReport,
             accountActivity,
             savingsThisMonth,
@@ -629,6 +629,8 @@ class DashboardViewModel @Inject constructor(
             val today = DateUtils.today()
             runningRules
                 .filter { it.type == TransactionType.EXPENSE && !it.isPaused && it.accountId in inScopeIds }
+                // A bill on the joint account that's someone else's stays theirs.
+                .filter { rule -> currentScope.personId == null || rule.personId == null || rule.personId == currentScope.personId }
                 .sumOf { rule ->
                     com.rhys.financetracker.domain.recurrence.RecurrenceCalculator
                         .upcomingOccurrences(rule, today, month.atEndOfMonth()).size * rule.amountMinor

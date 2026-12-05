@@ -68,4 +68,10 @@ data class AccountEntity(
     @ColumnInfo(name = "is_archived") val isArchived: Boolean = false,
     @ColumnInfo(name = "created_at") val createdAt: Long = Instant.now().toEpochMilli(),
     @ColumnInfo(name = "updated_at") val updatedAt: Long = Instant.now().toEpochMilli(),
+    /**
+     * When the balance was read — from the bank's alert, a statement, or typed
+     * in. On the balance date, a bank alert added after this moves the
+     * balance on; one added before is already inside it. See AccountDao.COUNTS.
+     */
+    @ColumnInfo(name = "balance_read_at", defaultValue = "0") val balanceReadAt: Long = 0L,
 )

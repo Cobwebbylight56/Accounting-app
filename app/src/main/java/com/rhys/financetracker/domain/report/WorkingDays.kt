@@ -27,7 +27,7 @@ object WorkingDays {
 
     fun isBankHoliday(date: LocalDate): Boolean = date in holidays(date.year)
 
-    private val cache = mutableMapOf<Int, Set<LocalDate>>()
+    private val cache = java.util.concurrent.ConcurrentHashMap<Int, Set<LocalDate>>()
 
     private fun holidays(year: Int): Set<LocalDate> = cache.getOrPut(year) {
         val easter = easterSunday(year)

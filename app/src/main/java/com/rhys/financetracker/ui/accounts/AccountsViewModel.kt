@@ -319,23 +319,18 @@ class AccountEditViewModel @Inject constructor(
                 // Owed money is kept below nothing, whichever way it was typed.
                 if (current.holding == com.rhys.financetracker.domain.model.Holding.OWED) -kotlin.math.abs(typed) else typed
             }
-            // A new balance for today is read from the bank, which already
-            // has today's typed-in and alerted payments in it; they count on
-            // top of it, so they come off what's stored.
-            val balanceChanged = stored != null &&
-                (stored.openingBalanceMinor != typedBalance || stored.openingBalanceDate != current.openingBalanceDate)
-            val onTop = if (balanceChanged && current.openingBalanceDate == com.rhys.financetracker.core.time.DateUtils.today()) {
-                accountRepository.countedOnTopOn(accountId, current.openingBalanceDate)
-            } else {
-                0L
-            }
+            // A balance typed in is read now: bank alerts already in for
+            // its day are inside it, and only later ones move it on.
+            val balanceChanged = stored == null ||
+                stored.openingBalanceMinor != typedBalance || stored.openingBalanceDate != current.openingBalanceDate
             val entity = (stored ?: AccountEntity(name = name, type = current.type, personId = ownerId, colorHex = current.colorHex)).copy(
                 id = if (accountId == Routes.NEW_ID) 0L else accountId,
                 name = name,
                 type = current.type,
                 holding = current.holding,
                 personId = ownerId,
-                openingBalanceMinor = typedBalance - onTop,
+                openingBalanceMinor = typedBalance,
+                balanceReadAt = if (balanceChanged) System.currentTimeMillis() else stored!!.balanceReadAt,
                 openingBalanceDate = current.openingBalanceDate,
                 overdraftLimitMinor = Money.parseOrNull(current.overdraftText) ?: 0L,
                 lowBalanceThresholdMinor = Money.parseOrNull(current.lowBalanceText),
