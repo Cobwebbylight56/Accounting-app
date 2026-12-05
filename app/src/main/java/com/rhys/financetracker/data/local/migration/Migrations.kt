@@ -579,8 +579,16 @@ object Migrations {
      * were last set when the account was last saved.
      */
     val MIGRATION_17_18 = Migration(17, 18) { db ->
-        db.execSQL("ALTER TABLE `accounts` ADD COLUMN `balance_read_at` INTEGER NOT NULL DEFAULT 0")
-        db.execSQL("UPDATE `accounts` SET `balance_read_at` = `updated_at`")
+        // Only when missing: a database wound back by hand still has it.
+        val has = db.query("PRAGMA table_info(`accounts`)").use { cursor ->
+            val name = cursor.getColumnIndex("name")
+            generateSequence { if (cursor.moveToNext()) cursor.getString(name) else null }
+                .any { it == "balance_read_at" }
+        }
+        if (!has) {
+            db.execSQL("ALTER TABLE `accounts` ADD COLUMN `balance_read_at` INTEGER NOT NULL DEFAULT 0")
+            db.execSQL("UPDATE `accounts` SET `balance_read_at` = `updated_at`")
+        }
     }
 
     val ALL: Array<Migration> = arrayOf(
