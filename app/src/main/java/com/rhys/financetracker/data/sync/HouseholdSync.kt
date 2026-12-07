@@ -296,8 +296,9 @@ class HouseholdSync @Inject constructor(
                 if (ours == null) {
                     sameAs(row, unmatched)?.let { match ->
                         unmatched.remove(match)
-                        // From now on one record: ours takes their uid.
-                        takeUid(match, uid(row), id)
+                        // From now on one record, under one uid: the lower
+                        // of the two, so both phones pick the same one.
+                        if (uid(row) < uid(match)) takeUid(match, uid(row), id)
                         ours = match
                     }
                 }
