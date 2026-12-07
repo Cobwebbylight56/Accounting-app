@@ -140,6 +140,7 @@ class RecurringRepository @Inject constructor(
             ruleDao.insert(
                 original.copy(
                     id = 0L,
+                    uid = com.rhys.financetracker.data.sync.SyncIds.newUid(),
                     name = "${original.name} (copy)",
                     occurrencesGenerated = 0,
                     lastGeneratedDate = null,

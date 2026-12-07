@@ -225,6 +225,7 @@ class TransactionRepository @Inject constructor(
             transactionDao.insert(
                 original.copy(
                     id = 0L,
+                    uid = com.rhys.financetracker.data.sync.SyncIds.newUid(),
                     date = onDate,
                     // A copy is never treated as an instance of the original rule.
                     recurringRuleId = null,

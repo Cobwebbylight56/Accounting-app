@@ -41,6 +41,8 @@ class BackupSerializer @Inject constructor() {
     // -------------------------------------------------------------- people
 
     fun personToJson(person: PersonEntity): JSONObject = JSONObject().apply {
+        put("uid", person.uid)
+        put("changedAt", person.changedAt)
         put("id", person.id)
         put("name", person.name)
         put("colorHex", person.colorHex)
@@ -56,6 +58,8 @@ class BackupSerializer @Inject constructor() {
     }
 
     fun personFromJson(json: JSONObject): PersonEntity = PersonEntity(
+        uid = json.optString("uid").ifBlank { com.rhys.financetracker.data.sync.SyncIds.newUid() },
+        changedAt = json.optLong("changedAt", 0L),
         id = json.optLong("id", 0L),
         name = json.optString("name", "Unnamed"),
         colorHex = json.optString("colorHex", "#455A64"),
@@ -73,6 +77,8 @@ class BackupSerializer @Inject constructor() {
     // ------------------------------------------------------------ accounts
 
     fun accountToJson(account: AccountEntity): JSONObject = JSONObject().apply {
+        put("uid", account.uid)
+        put("changedAt", account.changedAt)
         put("id", account.id)
         put("name", account.name)
         put("type", account.type.name)
@@ -100,6 +106,8 @@ class BackupSerializer @Inject constructor() {
         val type = json.optEnum("type", AccountType.OTHER) { AccountType.valueOf(it) }
         val name = json.optString("name", "Account")
         return AccountEntity(
+            uid = json.optString("uid").ifBlank { com.rhys.financetracker.data.sync.SyncIds.newUid() },
+            changedAt = json.optLong("changedAt", 0L),
             id = json.optLong("id", 0L),
             name = name,
             type = type,
@@ -162,6 +170,8 @@ class BackupSerializer @Inject constructor() {
     // ------------------------------------------------------ pay history
 
     fun incomeChangeToJson(change: IncomeChangeEntity): JSONObject = JSONObject().apply {
+        put("uid", change.uid)
+        put("changedAt", change.changedAt)
         put("id", change.id)
         put("personId", change.personId)
         put("effectiveDate", change.effectiveDate.toString())
@@ -176,6 +186,8 @@ class BackupSerializer @Inject constructor() {
     }
 
     fun incomeChangeFromJson(json: JSONObject): IncomeChangeEntity = IncomeChangeEntity(
+        uid = json.optString("uid").ifBlank { com.rhys.financetracker.data.sync.SyncIds.newUid() },
+        changedAt = json.optLong("changedAt", 0L),
         id = json.optLong("id", 0L),
         personId = json.optLong("personId", 0L),
         effectiveDate = json.optDate("effectiveDate") ?: LocalDate.now(),
@@ -215,6 +227,8 @@ class BackupSerializer @Inject constructor() {
 
     fun budgetLineToJson(line: com.rhys.financetracker.data.local.entity.BudgetLineEntity): JSONObject =
         JSONObject().apply {
+            put("uid", line.uid)
+            put("changedAt", line.changedAt)
             put("id", line.id)
             put("name", line.name)
             putOpt("categoryId", line.categoryId)
@@ -229,6 +243,8 @@ class BackupSerializer @Inject constructor() {
 
     fun budgetLineFromJson(json: JSONObject): com.rhys.financetracker.data.local.entity.BudgetLineEntity =
         com.rhys.financetracker.data.local.entity.BudgetLineEntity(
+            uid = json.optString("uid").ifBlank { com.rhys.financetracker.data.sync.SyncIds.newUid() },
+            changedAt = json.optLong("changedAt", 0L),
             id = json.optLong("id", 0L),
             name = json.optString("name", ""),
             categoryId = json.optLongOrNull("categoryId"),
@@ -272,6 +288,8 @@ class BackupSerializer @Inject constructor() {
     // ----------------------------------------------------------- cash pot
 
     fun cashPotEntryToJson(entry: CashPotEntryEntity): JSONObject = JSONObject().apply {
+        put("uid", entry.uid)
+        put("changedAt", entry.changedAt)
         put("id", entry.id)
         put("date", entry.date.toString())
         put("amountMinor", entry.amountMinor)
@@ -281,6 +299,8 @@ class BackupSerializer @Inject constructor() {
     }
 
     fun cashPotEntryFromJson(json: JSONObject): CashPotEntryEntity = CashPotEntryEntity(
+        uid = json.optString("uid").ifBlank { com.rhys.financetracker.data.sync.SyncIds.newUid() },
+        changedAt = json.optLong("changedAt", 0L),
         id = json.optLong("id", 0L),
         date = json.optDate("date") ?: LocalDate.now(),
         amountMinor = json.optLong("amountMinor", 0L),
@@ -292,6 +312,8 @@ class BackupSerializer @Inject constructor() {
     // ---------------------------------------------------------- categories
 
     fun categoryToJson(category: CategoryEntity): JSONObject = JSONObject().apply {
+        put("uid", category.uid)
+        put("changedAt", category.changedAt)
         put("id", category.id)
         put("name", category.name)
         put("kind", category.kind.name)
@@ -307,6 +329,8 @@ class BackupSerializer @Inject constructor() {
     }
 
     fun categoryFromJson(json: JSONObject): CategoryEntity = CategoryEntity(
+        uid = json.optString("uid").ifBlank { com.rhys.financetracker.data.sync.SyncIds.newUid() },
+        changedAt = json.optLong("changedAt", 0L),
         id = json.optLong("id", 0L),
         name = json.optString("name", "Category"),
         kind = json.optEnum("kind", CategoryKind.EXPENSE) { CategoryKind.valueOf(it) },
@@ -324,6 +348,8 @@ class BackupSerializer @Inject constructor() {
     // -------------------------------------------------------- transactions
 
     fun transactionToJson(transaction: TransactionEntity): JSONObject = JSONObject().apply {
+        put("uid", transaction.uid)
+        put("changedAt", transaction.changedAt)
         put("id", transaction.id)
         put("amountMinor", transaction.amountMinor)
         put("type", transaction.type.name)
@@ -353,6 +379,8 @@ class BackupSerializer @Inject constructor() {
     }
 
     fun transactionFromJson(json: JSONObject): TransactionEntity = TransactionEntity(
+        uid = json.optString("uid").ifBlank { com.rhys.financetracker.data.sync.SyncIds.newUid() },
+        changedAt = json.optLong("changedAt", 0L),
         id = json.optLong("id", 0L),
         amountMinor = json.optLong("amountMinor", 0L),
         type = json.optEnum("type", TransactionType.EXPENSE) { TransactionType.valueOf(it) },
@@ -393,6 +421,8 @@ class BackupSerializer @Inject constructor() {
     // ------------------------------------------------------------ recurring
 
     fun recurringToJson(rule: RecurringRuleEntity): JSONObject = JSONObject().apply {
+        put("uid", rule.uid)
+        put("changedAt", rule.changedAt)
         put("id", rule.id)
         put("name", rule.name)
         put("amountMinor", rule.amountMinor)
@@ -424,6 +454,8 @@ class BackupSerializer @Inject constructor() {
     fun recurringFromJson(json: JSONObject): RecurringRuleEntity {
         val start = json.optDate("startDate") ?: LocalDate.now()
         return RecurringRuleEntity(
+            uid = json.optString("uid").ifBlank { com.rhys.financetracker.data.sync.SyncIds.newUid() },
+            changedAt = json.optLong("changedAt", 0L),
             id = json.optLong("id", 0L),
             name = json.optString("name", "Recurring payment"),
             amountMinor = json.optLong("amountMinor", 0L),
@@ -456,6 +488,8 @@ class BackupSerializer @Inject constructor() {
     // ---------------------------------------------------------------- goals
 
     fun goalToJson(goal: SavingsGoalEntity): JSONObject = JSONObject().apply {
+        put("uid", goal.uid)
+        put("changedAt", goal.changedAt)
         put("id", goal.id)
         put("name", goal.name)
         put("targetAmountMinor", goal.targetAmountMinor)
@@ -476,6 +510,8 @@ class BackupSerializer @Inject constructor() {
     }
 
     fun goalFromJson(json: JSONObject): SavingsGoalEntity = SavingsGoalEntity(
+        uid = json.optString("uid").ifBlank { com.rhys.financetracker.data.sync.SyncIds.newUid() },
+        changedAt = json.optLong("changedAt", 0L),
         id = json.optLong("id", 0L),
         name = json.optString("name", "Savings goal"),
         targetAmountMinor = json.optLong("targetAmountMinor", 0L),

@@ -25,7 +25,7 @@ import java.time.LocalDate
  */
 @Entity(
     tableName = "cash_pot_entries",
-    indices = [Index("date")],
+    indices = [Index(value = ["uid"], unique = true), Index("date")],
 )
 data class CashPotEntryEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0L,
@@ -36,6 +36,10 @@ data class CashPotEntryEntity(
     @ColumnInfo(name = "is_in") val isIn: Boolean,
     val note: String? = null,
     @ColumnInfo(name = "created_at") val createdAt: Long = Instant.now().toEpochMilli(),
+    /** The same record on both phones: see SyncIds. Never changes. */
+    @ColumnInfo(name = "uid", defaultValue = "''") val uid: String = com.rhys.financetracker.data.sync.SyncIds.newUid(),
+    /** When it last changed on this phone or the other; kept by the database. */
+    @ColumnInfo(name = "changed_at", defaultValue = "0") val changedAt: Long = 0L,
 ) {
     /** This entry's effect on the pot's total. */
     val signedMinor: Long get() = if (isIn) amountMinor else -amountMinor

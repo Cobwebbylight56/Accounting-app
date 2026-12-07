@@ -26,4 +26,6 @@ data class ReceiptItemChoiceEntity(
     /** The item's words, lower case, without prices, codes or sizes; see ItemCategoriser.keyOf. */
     @PrimaryKey @ColumnInfo(name = "item_key") val itemKey: String,
     @ColumnInfo(name = "category_id") val categoryId: Long,
+    /** When it last changed on this phone or the other; kept by the database. */
+    @ColumnInfo(name = "changed_at", defaultValue = "0") val changedAt: Long = 0L,
 )

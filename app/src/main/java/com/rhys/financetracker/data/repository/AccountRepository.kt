@@ -101,6 +101,7 @@ class AccountRepository @Inject constructor(
             accountDao.insert(
                 original.copy(
                     id = 0L,
+                    uid = com.rhys.financetracker.data.sync.SyncIds.newUid(),
                     name = uniqueName(original.name, original.personId),
                     openingBalanceMinor = 0L,
                     openingBalanceDate = LocalDate.now(),

@@ -56,6 +56,7 @@ class SavingsRepository @Inject constructor(
             goalDao.insert(
                 original.copy(
                     id = 0L,
+                    uid = com.rhys.financetracker.data.sync.SyncIds.newUid(),
                     name = "${original.name} (copy)",
                     manualAdjustmentMinor = 0L,
                     isAchieved = false,

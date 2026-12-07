@@ -4,6 +4,7 @@ import android.content.Context
 import android.net.Uri
 import androidx.documentfile.provider.DocumentFile
 import androidx.room.withTransaction
+import com.rhys.financetracker.data.sync.withoutTracking
 import com.rhys.financetracker.BuildConfig
 import com.rhys.financetracker.core.result.AppResult
 import com.rhys.financetracker.core.result.runCatchingApp
@@ -376,8 +377,12 @@ class BackupManager @Inject constructor(
             // The whole restore runs inside one database transaction, so a
             // failure halfway through rolls back rather than leaving a mixture
             // of the old data and the new.  `withTransaction` is the suspend-safe
-            // form; `runInTransaction` cannot call suspend DAOs.
-            database.withTransaction {
+            // form; `runInTransaction` cannot call suspend DAOs. The whole
+            // household is replaced, not changed: nothing is noted for the
+            // other phone (see withoutTracking), and what had been noted as
+            // deleted no longer means anything.
+            database.withoutTracking {
+                database.syncDao().forgetDeletions()
                 // Children before parents when deleting, parents before children
                 // when inserting, so foreign keys hold at every step.
                 database.splitDao().deleteAll()

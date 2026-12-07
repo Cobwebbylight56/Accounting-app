@@ -27,7 +27,7 @@ import androidx.room.PrimaryKey
             onDelete = ForeignKey.SET_NULL,
         ),
     ],
-    indices = [Index("category_id"), Index("account_id")],
+    indices = [Index(value = ["uid"], unique = true), Index("category_id"), Index("account_id")],
 )
 data class BudgetLineEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0L,
@@ -47,4 +47,8 @@ data class BudgetLineEntity(
     @ColumnInfo(name = "sort_order", defaultValue = "0") val sortOrder: Int = 0,
     /** Made from the household spreadsheet. */
     @ColumnInfo(name = "from_sheet", defaultValue = "0") val fromSheet: Boolean = false,
+    /** The same record on both phones: see SyncIds. Never changes. */
+    @ColumnInfo(name = "uid", defaultValue = "''") val uid: String = com.rhys.financetracker.data.sync.SyncIds.newUid(),
+    /** When it last changed on this phone or the other; kept by the database. */
+    @ColumnInfo(name = "changed_at", defaultValue = "0") val changedAt: Long = 0L,
 )

@@ -746,6 +746,10 @@ interface TransactionDao {
     )
     suspend fun existsForRuleOnDate(ruleId: Long, date: LocalDate): Boolean
 
+    /** Whether a row with this uid is held, put away or not. */
+    @Query("SELECT COUNT(*) FROM transactions WHERE uid = :uid")
+    suspend fun countWithUid(uid: String): Int
+
     /**
      * A payment already in for this amount on this account near [around],
      * not yet tied to a schedule — the statement or bank alert for a

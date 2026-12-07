@@ -48,7 +48,7 @@ import java.time.LocalDate
             onDelete = ForeignKey.SET_NULL,
         ),
     ],
-    indices = [
+    indices = [Index(value = ["uid"], unique = true), 
         Index("account_id"),
         Index("transfer_account_id"),
         Index("category_id"),
@@ -114,6 +114,10 @@ data class TransactionEntity(
      * out, so one big payment doesn't make every month look broken.
      */
     @ColumnInfo(name = "is_one_off", defaultValue = "0") val isOneOff: Boolean = false,
+    /** The same record on both phones: see SyncIds. Never changes. */
+    @ColumnInfo(name = "uid", defaultValue = "''") val uid: String = com.rhys.financetracker.data.sync.SyncIds.newUid(),
+    /** When it last changed on this phone or the other; kept by the database. */
+    @ColumnInfo(name = "changed_at", defaultValue = "0") val changedAt: Long = 0L,
 ) {
     companion object {
         /**

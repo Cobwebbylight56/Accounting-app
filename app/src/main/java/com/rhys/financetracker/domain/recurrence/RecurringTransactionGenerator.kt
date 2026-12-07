@@ -75,7 +75,10 @@ class RecurringTransactionGenerator @Inject constructor(
                         // Its other account was deleted: a move to nowhere
                         // would just take money off this one for good.
                         skipped++
-                    } else if (transactionDao.existsForRuleOnDate(rule.id, paidOn(date))) {
+                    } else if (transactionDao.existsForRuleOnDate(rule.id, paidOn(date)) ||
+                        // Added before — perhaps by the other phone, or put away since.
+                        transactionDao.countWithUid(com.rhys.financetracker.data.sync.SyncIds.ruleOccurrence(rule.uid, date)) > 0
+                    ) {
                         skipped++
                     } else {
                         // The statement or a bank alert may have got there
@@ -86,7 +89,7 @@ class RecurringTransactionGenerator @Inject constructor(
                             transactionDao.linkToRule(existing, rule.id, Instant.now().toEpochMilli())
                             skipped++
                         } else {
-                            transactionDao.insert(rule.toTransaction(paidOn(date)))
+                            transactionDao.insert(rule.toTransaction(paidOn(date), due = date))
                             created++
                         }
                     }
@@ -186,9 +189,11 @@ data class GenerationSummary(
  * unconfirmed, so the user is prompted to correct it rather than the app
  * quietly recording a figure that is probably wrong.
  */
-internal fun RecurringRuleEntity.toTransaction(date: LocalDate): TransactionEntity {
+internal fun RecurringRuleEntity.toTransaction(date: LocalDate, due: LocalDate = date): TransactionEntity {
     val now = Instant.now().toEpochMilli()
     return TransactionEntity(
+        // The same name on both phones, which each add it: one payment once synced.
+        uid = com.rhys.financetracker.data.sync.SyncIds.ruleOccurrence(uid, due),
         amountMinor = amountMinor,
         type = type,
         date = date,

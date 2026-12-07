@@ -63,6 +63,8 @@ import com.rhys.financetracker.data.local.entity.TransactionEntity
         com.rhys.financetracker.data.local.entity.BudgetLineEntity::class,
         com.rhys.financetracker.data.local.entity.BudgetChangeEntity::class,
         com.rhys.financetracker.data.local.entity.BudgetShareEntity::class,
+        com.rhys.financetracker.data.local.entity.DeletedRecordEntity::class,
+        com.rhys.financetracker.data.local.entity.SyncStateEntity::class,
     ],
     version = AppDatabase.DATABASE_VERSION,
     exportSchema = true,
@@ -86,9 +88,10 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun receiptDao(): com.rhys.financetracker.data.local.dao.ReceiptDao
     abstract fun splitDao(): com.rhys.financetracker.data.local.dao.SplitDao
     abstract fun budgetDao(): com.rhys.financetracker.data.local.dao.BudgetDao
+    abstract fun syncDao(): com.rhys.financetracker.data.local.dao.SyncDao
 
     companion object {
-        const val DATABASE_VERSION = 18
+        const val DATABASE_VERSION = 19
         const val DATABASE_NAME = "finance_tracker.db"
     }
 }

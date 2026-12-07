@@ -26,7 +26,7 @@ import java.time.LocalDate
             onDelete = ForeignKey.CASCADE,
         ),
     ],
-    indices = [Index("person_id")],
+    indices = [Index(value = ["uid"], unique = true), Index("person_id")],
 )
 data class IncomeChangeEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0L,
@@ -44,6 +44,10 @@ data class IncomeChangeEntity(
     /** False until the effective date has arrived and the person's pay moved. */
     @ColumnInfo(name = "is_applied") val isApplied: Boolean = false,
     @ColumnInfo(name = "created_at") val createdAt: Long = Instant.now().toEpochMilli(),
+    /** The same record on both phones: see SyncIds. Never changes. */
+    @ColumnInfo(name = "uid", defaultValue = "''") val uid: String = com.rhys.financetracker.data.sync.SyncIds.newUid(),
+    /** When it last changed on this phone or the other; kept by the database. */
+    @ColumnInfo(name = "changed_at", defaultValue = "0") val changedAt: Long = 0L,
 ) {
     /** The rise before tax, or null when either side is unknown. */
     val grossChangeMinor: Long?

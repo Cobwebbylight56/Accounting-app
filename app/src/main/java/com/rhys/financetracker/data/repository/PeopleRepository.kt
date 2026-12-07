@@ -67,6 +67,7 @@ class PeopleRepository @Inject constructor(
             personDao.insert(
                 original.copy(
                     id = 0L,
+                    uid = com.rhys.financetracker.data.sync.SyncIds.newUid(),
                     name = uniqueName(original.name),
                     // A copy is someone new: never the joint household (which
                     // can't then be deleted), and never recognised by the

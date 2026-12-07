@@ -51,6 +51,15 @@ object DatabaseModule {
             // and reopening the app "fixes" it.
             .setQueryExecutor(Dispatchers.IO.asExecutor())
             .setTransactionExecutor(Dispatchers.IO.asExecutor())
+            // The database keeps track of its own changes, for two phones
+            // to sync: made on every open, so a new install has them too.
+            .addCallback(
+                object : androidx.room.RoomDatabase.Callback() {
+                    override fun onOpen(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+                        com.rhys.financetracker.data.sync.SyncTriggers.install(db)
+                    }
+                },
+            )
             // Foreign keys are enforced so orphaned rows cannot appear.
             .build()
 

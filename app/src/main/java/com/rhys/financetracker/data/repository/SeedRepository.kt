@@ -1,6 +1,7 @@
 package com.rhys.financetracker.data.repository
 
 import androidx.room.withTransaction
+import com.rhys.financetracker.data.sync.withoutTracking
 import com.rhys.financetracker.core.money.Money
 import com.rhys.financetracker.core.result.AppResult
 import com.rhys.financetracker.core.result.runCatchingApp
@@ -280,7 +281,12 @@ class SeedRepository @Inject constructor(
      */
     suspend fun clearAllData(): AppResult<Unit> =
         runCatchingApp("Could not clear the data") {
-            database.withTransaction { clearTables() }
+            // Not a change to sync: the household is gone from this phone,
+            // not deleted from the other (see withoutTracking).
+            database.withoutTracking {
+                clearTables()
+                database.syncDao().forgetDeletions()
+            }
             settingsRepository.forgetHousehold()
             seedIfEmpty()
         }

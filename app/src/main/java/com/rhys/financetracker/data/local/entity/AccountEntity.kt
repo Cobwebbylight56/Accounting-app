@@ -32,7 +32,7 @@ import java.time.LocalDate
             onDelete = ForeignKey.SET_NULL,
         ),
     ],
-    indices = [Index("person_id"), Index("name")],
+    indices = [Index(value = ["uid"], unique = true), Index("person_id"), Index("name")],
 )
 data class AccountEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0L,
@@ -74,4 +74,8 @@ data class AccountEntity(
      * balance on; one added before is already inside it. See AccountDao.COUNTS.
      */
     @ColumnInfo(name = "balance_read_at", defaultValue = "0") val balanceReadAt: Long = 0L,
+    /** The same record on both phones: see SyncIds. Never changes. */
+    @ColumnInfo(name = "uid", defaultValue = "''") val uid: String = com.rhys.financetracker.data.sync.SyncIds.newUid(),
+    /** When it last changed on this phone or the other; kept by the database. */
+    @ColumnInfo(name = "changed_at", defaultValue = "0") val changedAt: Long = 0L,
 )

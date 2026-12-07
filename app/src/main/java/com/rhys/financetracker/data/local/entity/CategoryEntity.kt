@@ -23,7 +23,7 @@ import java.time.Instant
             onDelete = ForeignKey.SET_NULL,
         ),
     ],
-    indices = [Index("parent_id"), Index(value = ["name", "kind"], unique = true)],
+    indices = [Index(value = ["uid"], unique = true), Index("parent_id"), Index(value = ["name", "kind"], unique = true)],
 )
 data class CategoryEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0L,
@@ -41,4 +41,8 @@ data class CategoryEntity(
     @ColumnInfo(name = "is_archived") val isArchived: Boolean = false,
     @ColumnInfo(name = "created_at") val createdAt: Long = Instant.now().toEpochMilli(),
     @ColumnInfo(name = "updated_at") val updatedAt: Long = Instant.now().toEpochMilli(),
+    /** The same record on both phones: see SyncIds. Never changes. */
+    @ColumnInfo(name = "uid", defaultValue = "''") val uid: String = com.rhys.financetracker.data.sync.SyncIds.newUid(),
+    /** When it last changed on this phone or the other; kept by the database. */
+    @ColumnInfo(name = "changed_at", defaultValue = "0") val changedAt: Long = 0L,
 )

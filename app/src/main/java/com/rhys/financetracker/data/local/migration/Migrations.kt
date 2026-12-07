@@ -591,10 +591,48 @@ object Migrations {
         }
     }
 
+    /**
+     * Version 19 readies the database for two phones: each shared record gets
+     * a uid that means the same on both, and a changed_at the database keeps
+     * itself; deletions are noted in deleted_records. See SyncTriggers.
+     */
+    val MIGRATION_18_19 = Migration(18, 19) { db ->
+        fun columns(table: String): Set<String> = db.query("PRAGMA table_info(`$table`)").use { cursor ->
+            val name = cursor.getColumnIndex("name")
+            generateSequence { if (cursor.moveToNext()) cursor.getString(name) else null }.toSet()
+        }
+        // When each row was last changed, as near as the old columns say.
+        val since = mapOf(
+            "people" to "updated_at", "accounts" to "updated_at", "categories" to "updated_at",
+            "transactions" to "updated_at", "recurring_rules" to "updated_at", "savings_goals" to "updated_at",
+            "cash_pot_entries" to "created_at", "income_changes" to "created_at", "budget_lines" to "0",
+        )
+        for ((table, stamp) in since) {
+            val has = columns(table)
+            if ("uid" !in has) {
+                db.execSQL("ALTER TABLE `$table` ADD COLUMN `uid` TEXT NOT NULL DEFAULT ''")
+                db.execSQL("UPDATE `$table` SET `uid` = lower(hex(randomblob(16))) WHERE `uid` = ''")
+            }
+            if ("changed_at" !in has) {
+                db.execSQL("ALTER TABLE `$table` ADD COLUMN `changed_at` INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("UPDATE `$table` SET `changed_at` = $stamp")
+            }
+            db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS `index_${table}_uid` ON `$table` (`uid`)")
+        }
+        if ("changed_at" !in columns("receipt_item_choices")) {
+            db.execSQL("ALTER TABLE `receipt_item_choices` ADD COLUMN `changed_at` INTEGER NOT NULL DEFAULT 0")
+        }
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS `deleted_records` (`uid` TEXT NOT NULL, `table_name` TEXT NOT NULL, " +
+                "`deleted_at` INTEGER NOT NULL, PRIMARY KEY(`uid`))",
+        )
+        com.rhys.financetracker.data.sync.SyncTriggers.install(db)
+    }
+
     val ALL: Array<Migration> = arrayOf(
         MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7,
         MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13,
         MIGRATION_13_14, MIGRATION_14_15, MIGRATION_15_16, MIGRATION_16_17,
-        MIGRATION_17_18,
+        MIGRATION_17_18, MIGRATION_18_19,
     )
 }

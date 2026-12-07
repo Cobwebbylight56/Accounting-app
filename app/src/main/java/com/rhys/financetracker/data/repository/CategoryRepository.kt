@@ -88,6 +88,7 @@ class CategoryRepository @Inject constructor(
             categoryDao.insert(
                 original.copy(
                     id = 0L,
+                    uid = com.rhys.financetracker.data.sync.SyncIds.newUid(),
                     name = uniqueName(original.name, original.kind),
                     isSystem = false,
                     createdAt = Instant.now().toEpochMilli(),
