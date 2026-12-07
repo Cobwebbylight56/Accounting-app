@@ -231,6 +231,18 @@ class BackupManager @Inject constructor(
     }
 
     /**
+     * Replaces everything with [json], a backup made elsewhere — the other
+     * phone's household, on the first sync. A copy of what was here is kept
+     * first, as for any restore, so "Undo the restore" can put it back.
+     */
+    suspend fun replaceWith(json: JSONObject): AppResult<RestoreResult> = withContext(ioDispatcher) {
+        runCatchingApp("Could not take the other phone's household") {
+            safetyFile().writeText(buildBackupJson().toString(), Charsets.UTF_8)
+            restoreJson(json)
+        }
+    }
+
+    /**
      * Whether there's a copy from before the last restore to go back to. It's
      * the whole household's data, so it isn't kept for ever: a week on, the
      * restore has stood and the copy is deleted.

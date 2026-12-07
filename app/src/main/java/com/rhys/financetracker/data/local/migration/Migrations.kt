@@ -609,10 +609,9 @@ object Migrations {
         )
         for ((table, stamp) in since) {
             val has = columns(table)
-            if ("uid" !in has) {
-                db.execSQL("ALTER TABLE `$table` ADD COLUMN `uid` TEXT NOT NULL DEFAULT ''")
-                db.execSQL("UPDATE `$table` SET `uid` = lower(hex(randomblob(16))) WHERE `uid` = ''")
-            }
+            if ("uid" !in has) db.execSQL("ALTER TABLE `$table` ADD COLUMN `uid` TEXT NOT NULL DEFAULT ''")
+            // Every row its own uid, however the table came to be here.
+            db.execSQL("UPDATE `$table` SET `uid` = lower(hex(randomblob(16))) WHERE `uid` = ''")
             if ("changed_at" !in has) {
                 db.execSQL("ALTER TABLE `$table` ADD COLUMN `changed_at` INTEGER NOT NULL DEFAULT 0")
                 db.execSQL("UPDATE `$table` SET `changed_at` = $stamp")

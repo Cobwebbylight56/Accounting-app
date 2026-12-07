@@ -38,6 +38,9 @@ interface CashPotDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertAll(entries: List<CashPotEntryEntity>): List<Long>
 
+    @androidx.room.Update
+    suspend fun update(entry: CashPotEntryEntity)
+
     /** Clears what an earlier import put in under this note, so a re-import replaces it. */
     @Query("DELETE FROM cash_pot_entries WHERE note = :note")
     suspend fun deleteByNote(note: String)

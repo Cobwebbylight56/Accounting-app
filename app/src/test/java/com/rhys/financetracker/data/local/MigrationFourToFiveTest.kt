@@ -53,6 +53,10 @@ class MigrationFourToFiveTest {
             null,
             SQLiteDatabase.OPEN_READWRITE,
         )
+        // Before version 19 no row had a uid that had to be its own.
+        listOf("categories", "transactions", "recurring_rules", "savings_goals", "budget_lines").forEach {
+            db.execSQL("DROP INDEX IF EXISTS index_${it}_uid")
+        }
         db.execSQL("DROP TABLE income_changes") // version 6
         db.execSQL("DROP TABLE cash_pot_entries")
         db.execSQL(
