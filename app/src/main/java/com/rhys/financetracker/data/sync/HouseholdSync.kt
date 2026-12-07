@@ -293,12 +293,16 @@ class HouseholdSync @Inject constructor(
             val unmatched = local.filter { uid(it) !in theirUids }.toMutableList()
             for (row in incoming) {
                 var ours = byUid[uid(row)]
+                // Matched by name rather than uid: the uid both phones settle on.
+                var settled: String? = null
                 if (ours == null) {
                     sameAs(row, unmatched)?.let { match ->
                         unmatched.remove(match)
                         // From now on one record, under one uid: the lower
                         // of the two, so both phones pick the same one.
-                        if (uid(row) < uid(match)) takeUid(match, uid(row), id)
+                        val chosen = minOf(uid(row), uid(match))
+                        settled = chosen
+                        if (chosen != uid(match)) takeUid(match, chosen, id)
                         ours = match
                     }
                 }
@@ -319,6 +323,8 @@ class HouseholdSync @Inject constructor(
                     } else {
                         if (theirsWins(changed(row), changed(existing))) {
                             write(placed, id(existing))
+                            // Their version carries their uid: put back the settled one.
+                            settled?.let { takeUid(existing, it, id) }
                             updated++
                             taken(id(row), id(existing))
                         }

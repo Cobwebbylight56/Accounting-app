@@ -220,6 +220,8 @@ dependencies {
     // Reading receipts: on-device text recognition through Google Play
     // services, so the model is not carried in the APK.
     implementation(libs.mlkit.text.recognition)
+    // Two phones syncing side by side: Bluetooth and Wi-Fi, no internet.
+    implementation(libs.play.services.nearby)
 
     // Dependency injection
     implementation(libs.hilt.android)

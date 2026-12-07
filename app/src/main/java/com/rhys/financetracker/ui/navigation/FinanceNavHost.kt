@@ -703,6 +703,7 @@ private fun NavGraphBuilder.settingsDestinations(navController: NavHostControlle
             onOpenImport = { navController.navigate(Routes.importForAccount()) },
             onOpenSortEverything = { navController.navigate(Routes.SORT_EVERYTHING) },
             onOpenLivePayments = { navController.navigate(Routes.SETTINGS_LIVE_PAYMENTS) },
+            onOpenTwoPhones = { navController.navigate(Routes.SETTINGS_TWO_PHONES) },
             onOpenWhatsNew = { navController.navigate(Routes.WHATS_NEW) },
             onOpenTips = { navController.navigate(Routes.SETTINGS_TIPS) },
         )
@@ -715,6 +716,9 @@ private fun NavGraphBuilder.settingsDestinations(navController: NavHostControlle
     }
     composable(Routes.WHATS_NEW) {
         com.rhys.financetracker.ui.whatsnew.WhatsNewScreen(onBack = { navController.popBackStack() })
+    }
+    composable(Routes.SETTINGS_TWO_PHONES) {
+        com.rhys.financetracker.ui.settings.TwoPhonesScreen(onBack = { navController.popBackStack() })
     }
     composable(Routes.SETTINGS_LIVE_PAYMENTS) {
         com.rhys.financetracker.ui.settings.LivePaymentsScreen(onBack = { navController.popBackStack() })

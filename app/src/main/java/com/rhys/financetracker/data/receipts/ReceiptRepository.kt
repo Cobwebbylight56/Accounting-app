@@ -65,6 +65,12 @@ class ReceiptRepository @Inject constructor(
 
     fun fileFor(fileName: String): File = File(folder, fileName)
 
+    /** A receipt's picture and the words read from it, for sending to the other phone. */
+    fun filesFor(fileName: String): List<File> = listOf(fileFor(fileName), wordsFor(fileName))
+
+    /** Whether [file] is one of the receipts' own files, not somewhere else on the phone. */
+    fun isReceiptFile(file: File): Boolean = file.canonicalFile.parentFile == folder.canonicalFile
+
     /** Every receipt picture and its words, for "clear all data". */
     fun deleteAllFiles() {
         File(context.filesDir, FOLDER).deleteRecursively()

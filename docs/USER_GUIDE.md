@@ -1076,6 +1076,34 @@ break this payment down** puts it back to one category. Drinks is a new
 category for this, next to Groceries under Food. Food now has its own orange
 so it stands apart from Groceries. Breakdowns are kept in backups.
 
+### Two phones
+
+**Settings → Two phones** keeps both your phones up to date with each other.
+They sync side by side, over Bluetooth and Wi-Fi: nothing goes through the
+internet or anyone's server, and the link between them is encrypted. Receipt
+pictures come across too.
+
+**Pairing, once.** Hold the phones close and open Two phones on both. On the
+phone with your household's records tap **This phone has our money**; on the
+other, **Take the other phone's**. Both screens show the same four digits —
+check they match, and tap **Yes, the same** on both. The other phone's own
+records are replaced by the household; a copy is kept first, and Backup and
+restore can put it back for a week. The app asks to find nearby devices: it
+needs that to see the other phone, and doesn't read your location.
+
+**Syncing.** Whenever you're together, open Two phones on both and tap **Sync
+now**. Each phone gets what the other added, changed or deleted since. If you
+both changed the same payment, the later change is kept; something deleted on
+one phone and changed on the other after that comes back. A regular bill the
+app adds by itself on both phones is still one payment, and a person, category
+or statement line added on both while you were apart becomes one.
+
+What stays on each phone: the PIN and lock, the Ask Claude key, which banking
+apps' alerts are read, and how the app looks. A restore or **Clear all data**
+on one phone changes only that phone; the next sync fills it back in from the
+other. **Stop syncing with this phone** unpairs them and leaves both as they
+are.
+
 ### Live payments from your bank's alerts
 
 Rather than waiting for the statement, the app can add a payment the moment

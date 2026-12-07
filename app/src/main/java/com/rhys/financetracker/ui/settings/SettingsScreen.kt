@@ -12,6 +12,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.outlined.AutoFixHigh
 import androidx.compose.material.icons.outlined.Backup
 import androidx.compose.material.icons.outlined.Bolt
+import androidx.compose.material.icons.outlined.Sync
 import androidx.compose.material.icons.outlined.Category
 import androidx.compose.material.icons.outlined.CloudDownload
 import androidx.compose.material.icons.outlined.Dashboard
@@ -72,6 +73,7 @@ fun SettingsScreen(
     onOpenImport: () -> Unit,
     onOpenSortEverything: () -> Unit = {},
     onOpenLivePayments: () -> Unit = {},
+    onOpenTwoPhones: () -> Unit = {},
     onOpenWhatsNew: () -> Unit = {},
     onOpenTips: () -> Unit = {},
     viewModel: SettingsViewModel = hiltViewModel(),
@@ -123,6 +125,12 @@ fun SettingsScreen(
                 },
                 icon = Icons.Outlined.Bolt,
                 onClick = onOpenLivePayments,
+            )
+            SettingsItem(
+                title = "Two phones",
+                subtitle = "Keep both your phones up to date, side by side",
+                icon = Icons.Outlined.Sync,
+                onClick = onOpenTwoPhones,
             )
             SettingsItem(
                 title = "Rates and figures",

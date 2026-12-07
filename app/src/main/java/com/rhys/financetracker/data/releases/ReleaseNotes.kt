@@ -22,6 +22,15 @@ object ReleaseNotes {
     /** Every release, newest first. */
     val ALL: List<Release> = listOf(
         Release(
+            "2.16.0", LocalDate.of(2026, 12, 7), "Two phones",
+            listOf(
+                "Settings → Two phones keeps both your phones up to date with each other. Hold them close, open the page on both and tap the same button: they talk over Bluetooth and Wi-Fi, never the internet, and receipt pictures come across too.",
+                "The first time, you pair them: tap This phone has our money on the phone with your records and Take the other phone's on the other, then check both show the same four digits. The other phone's records are replaced; a copy is kept for a week.",
+                "After that, Sync now on both whenever you're together. Each phone gets what the other added, changed or deleted; if you both changed the same payment, the later change is kept. A regular bill the app adds on both phones is still one payment.",
+                "Behind it, every record now has a name that's the same on both phones, and the database notes each change and deletion itself. A restore or Delete everything on one phone isn't sent to the other as deletions.",
+            ),
+        ),
+        Release(
             "2.15.0", LocalDate.of(2026, 12, 5), "Safe to spend, first",
             listOf(
                 "Home says what's safe to spend until payday at the top, under your name, so the answer you open the app for is the first thing you see.",
