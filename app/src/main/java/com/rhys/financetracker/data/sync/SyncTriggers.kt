@@ -33,7 +33,22 @@ object SyncTriggers {
     /** Milliseconds since 1970, in SQL. */
     private const val NOW = "CAST((julianday('now') - 2440587.5) * 86400000 AS INTEGER)"
 
-    private const val TRACKING = "(SELECT applying FROM sync_state WHERE id = 1) IS NOT 1"
+    /**
+     * Whether a trigger should act: 0 is ordinary use, 1 a merge (see
+     * withoutTracking), 2 a trigger already at work. Android's SQLite lets a
+     * trigger set itself off again, so each trigger says it's at work while
+     * it stamps a row, and the stamping doesn't set it off a second time.
+     */
+    private const val TRACKING = "IFNULL((SELECT applying FROM sync_state WHERE id = 1), 0) = 0"
+
+    private const val BUSY = "UPDATE `sync_state` SET `applying` = 2 WHERE `id` = 1; "
+    private const val DONE = "UPDATE `sync_state` SET `applying` = 0 WHERE `id` = 1; "
+
+    /** Made afresh, so a changed definition replaces the old one. */
+    private fun SupportSQLiteDatabase.trigger(name: String, on: String, body: String) {
+        execSQL("DROP TRIGGER IF EXISTS `$name`")
+        execSQL("CREATE TRIGGER `$name` $on WHEN $TRACKING BEGIN $BUSY$body$DONE END")
+    }
 
     /** Makes the triggers and the state row if they aren't there. Safe to run on every open. */
     fun install(db: SupportSQLiteDatabase) {
@@ -42,51 +57,44 @@ object SyncTriggers {
         // Left set by a sync that never finished, nothing would be tracked.
         db.execSQL("UPDATE `sync_state` SET `applying` = 0 WHERE `id` = 1")
         for (table in SYNCED_TABLES) {
-            db.execSQL(
-                "CREATE TRIGGER IF NOT EXISTS `sync_${table}_insert` AFTER INSERT ON `$table` WHEN $TRACKING BEGIN " +
-                    "UPDATE `$table` SET `changed_at` = $NOW WHERE rowid = NEW.rowid; " +
+            db.trigger(
+                "sync_${table}_insert", "AFTER INSERT ON `$table`",
+                "UPDATE `$table` SET `changed_at` = $NOW WHERE rowid = NEW.rowid; " +
                     // Put back after being deleted (an undo): not deleted after all.
-                    "DELETE FROM `deleted_records` WHERE `uid` = NEW.`uid`; " +
-                    "END",
+                    "DELETE FROM `deleted_records` WHERE `uid` = NEW.`uid`; ",
             )
-            db.execSQL(
-                "CREATE TRIGGER IF NOT EXISTS `sync_${table}_update` AFTER UPDATE ON `$table` WHEN $TRACKING BEGIN " +
-                    "UPDATE `$table` SET `changed_at` = $NOW, " +
+            db.trigger(
+                "sync_${table}_update", "AFTER UPDATE ON `$table`",
+                "UPDATE `$table` SET `changed_at` = $NOW, " +
                     "`uid` = CASE WHEN OLD.`uid` <> '' THEN OLD.`uid` ELSE NEW.`uid` END " +
-                    "WHERE rowid = NEW.rowid; " +
-                    "END",
+                    "WHERE rowid = NEW.rowid; ",
             )
-            db.execSQL(
-                "CREATE TRIGGER IF NOT EXISTS `sync_${table}_delete` AFTER DELETE ON `$table` WHEN $TRACKING BEGIN " +
-                    "INSERT OR REPLACE INTO `deleted_records` (`uid`, `table_name`, `deleted_at`) VALUES (OLD.`uid`, '$table', $NOW); " +
-                    "END",
+            db.trigger(
+                "sync_${table}_delete", "AFTER DELETE ON `$table`",
+                "INSERT OR REPLACE INTO `deleted_records` (`uid`, `table_name`, `deleted_at`) VALUES (OLD.`uid`, '$table', $NOW); ",
             )
         }
         for ((part, parent, column) in PARTS) {
             for ((event, row) in listOf("INSERT" to "NEW", "UPDATE" to "NEW", "DELETE" to "OLD")) {
-                db.execSQL(
-                    "CREATE TRIGGER IF NOT EXISTS `sync_${part}_${event.lowercase()}` AFTER $event ON `$part` WHEN $TRACKING BEGIN " +
-                        "UPDATE `$parent` SET `changed_at` = $NOW WHERE `id` = $row.`$column`; " +
-                        "END",
+                db.trigger(
+                    "sync_${part}_${event.lowercase()}", "AFTER $event ON `$part`",
+                    "UPDATE `$parent` SET `changed_at` = $NOW WHERE `id` = $row.`$column`; ",
                 )
             }
         }
         // What a receipt's items are filed under, remembered by their words.
-        db.execSQL(
-            "CREATE TRIGGER IF NOT EXISTS `sync_receipt_item_choices_insert` AFTER INSERT ON `receipt_item_choices` WHEN $TRACKING BEGIN " +
-                "UPDATE `receipt_item_choices` SET `changed_at` = $NOW WHERE rowid = NEW.rowid; " +
-                "DELETE FROM `deleted_records` WHERE `uid` = 'choice:' || NEW.`item_key`; " +
-                "END",
+        db.trigger(
+            "sync_receipt_item_choices_insert", "AFTER INSERT ON `receipt_item_choices`",
+            "UPDATE `receipt_item_choices` SET `changed_at` = $NOW WHERE rowid = NEW.rowid; " +
+                "DELETE FROM `deleted_records` WHERE `uid` = 'choice:' || NEW.`item_key`; ",
         )
-        db.execSQL(
-            "CREATE TRIGGER IF NOT EXISTS `sync_receipt_item_choices_update` AFTER UPDATE ON `receipt_item_choices` WHEN $TRACKING BEGIN " +
-                "UPDATE `receipt_item_choices` SET `changed_at` = $NOW WHERE rowid = NEW.rowid; " +
-                "END",
+        db.trigger(
+            "sync_receipt_item_choices_update", "AFTER UPDATE ON `receipt_item_choices`",
+            "UPDATE `receipt_item_choices` SET `changed_at` = $NOW WHERE rowid = NEW.rowid; ",
         )
-        db.execSQL(
-            "CREATE TRIGGER IF NOT EXISTS `sync_receipt_item_choices_delete` AFTER DELETE ON `receipt_item_choices` WHEN $TRACKING BEGIN " +
-                "INSERT OR REPLACE INTO `deleted_records` (`uid`, `table_name`, `deleted_at`) VALUES ('choice:' || OLD.`item_key`, 'receipt_item_choices', $NOW); " +
-                "END",
+        db.trigger(
+            "sync_receipt_item_choices_delete", "AFTER DELETE ON `receipt_item_choices`",
+            "INSERT OR REPLACE INTO `deleted_records` (`uid`, `table_name`, `deleted_at`) VALUES ('choice:' || OLD.`item_key`, 'receipt_item_choices', $NOW); ",
         )
     }
 }
