@@ -27,7 +27,7 @@ object MerchantCategoriser {
      * app re-sorts everything it filed by itself — never anything the user
      * filed — so old payments follow the improved rules too.
      */
-    const val RULES_VERSION = 6
+    const val RULES_VERSION = 7
 
     /**
      * The category for [description], or null when nothing matches.
@@ -178,7 +178,8 @@ object MerchantCategoriser {
         // shop while Groceries came first.
         rule(
             "Fuel",
-            "pfs", "pay at pump", "petrol", "filling station", "service station", "fuel",
+            // "pump " alone too: alerts were cut to it once, before 2.17.
+            "pfs", "pay at pump", "pump ", "petrol", "filling station", "service station", "fuel",
             "shell", "bp ", "esso", "texaco", "gulf", "murco", "applegreen", "jet ",
             "eg on the move", "euro garages", "rontec", "mfg ", "motor fuel",
         ),

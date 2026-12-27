@@ -56,7 +56,7 @@ object BankAlertParser {
 
         val amount = amountIn(all) ?: return null
         val type = directionOf(lower) ?: if (assumeSpending) TransactionType.EXPENSE else return null
-        val payee = payeeIn(body, type) ?: payeeIn(all, type) ?: titleAsPayee(heading)
+        val payee = payeeIn(body, type) ?: shopTitle(heading, assumeSpending) ?: payeeIn(all, type) ?: titleAsPayee(heading)
             ?: if (type == TransactionType.INCOME) MONEY_IN_NAME else CARD_PAYMENT_NAME
         val ending = ENDING.find(all)?.groupValues?.get(1)
         // A wallet's card is how it was paid: never a card being paid off.
@@ -190,6 +190,23 @@ object BankAlertParser {
     }
 
     /**
+     * A title that is the shop's name whole, though it has an "at" or a "to"
+     * in it: "Tesco Pay at Pump", "George at Asda", "Food to Go". Searched
+     * for the name after the "at", those were "Pump" and "Asda". A wallet's
+     * title always is the shop; another app's is when it doesn't open the
+     * way a sentence about a payment does ("Transfer to…", "Payment at…").
+     */
+    private fun shopTitle(title: String, wallet: Boolean): String? {
+        val lower = title.lowercase()
+        if (directionOf(lower) != null) return null
+        val first = lower.split(Regex("""[^a-z0-9£]+""")).firstOrNull { it.isNotBlank() } ?: return null
+        if (first in GENERIC_TITLE_WORDS || (!wallet && first in OPENS_A_SENTENCE)) return null
+        // Its card in the title, not the shop.
+        if (ENDING.containsMatchIn(title)) return null
+        return titleAsPayee(title)
+    }
+
+    /**
      * Google Wallet and some banks put the shop in the title and only the
      * amount in the text. A title that is just the bank or "Payment" names
      * nobody.
@@ -292,6 +309,13 @@ object BankAlertParser {
         "revolut", "chase", "bank", "banking", "received", "sent", "contactless", "online",
         "order", "orders", "confirmed", "placed", "thanks", "thank", "receipt", "booking", "update",
         "google", "wallet", "samsung", "pay", "gpay",
+    )
+
+    /** First words of a title that tells of a payment, rather than naming who it was with. */
+    private val OPENS_A_SENTENCE = setOf(
+        "transfer", "transferred", "standing", "direct", "bill", "cash", "faster", "bacs", "instant", "scheduled", "regular",
+        "we", "we've", "ve", "it", "a", "an", "the", "hi", "hello", "hey", "from", "to", "at", "with", "great", "just", "heads",
+        "large", "small", "successful", "made", "using", "bought", "used", "sending", "going",
     )
 
     private const val MAX_PAYEE = 60

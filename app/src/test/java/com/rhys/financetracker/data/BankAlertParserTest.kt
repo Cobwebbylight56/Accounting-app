@@ -1,5 +1,6 @@
 package com.rhys.financetracker.data
 
+import com.rhys.financetracker.data.importer.MerchantCategoriser
 import com.rhys.financetracker.data.live.BankAlertParser
 import com.rhys.financetracker.domain.model.TransactionType
 import org.junit.Assert.assertEquals
@@ -196,5 +197,29 @@ class BankAlertParserTest {
         assertNull(BankAlertParser.parse("Nationwide", "Your payment of £30.00 to EE was returned unpaid"))
         assertNull(BankAlertParser.parse("Monzo", "Your refund of £20.00 is on its way"))
         assertNull(BankAlertParser.parse("Barclays", "£45.00 is on hold at HOTEL"))
+    }
+
+    @Test
+    fun `a shop with at, to or with in its name is read whole, and filed as its statement line is`() {
+        fun wallet(title: String) = BankAlertParser.parse(title, "£40.00 with Visa •••• 1234", assumeSpending = true)!!.payee
+        assertEquals("Tesco Pay at Pump 3012", wallet("Tesco Pay at Pump 3012"))
+        assertEquals("George at Asda", wallet("George at Asda"))
+        assertEquals("Food to Go", wallet("Food to Go"))
+        assertEquals("Fuel", MerchantCategoriser.categoryFor(wallet("Tesco Pay at Pump 3012")))
+        assertEquals("Shopping", MerchantCategoriser.categoryFor(wallet("George at Asda")))
+        // Banks that put the shop in the title.
+        assertEquals("Tesco Pay at Pump", BankAlertParser.parse("Tesco Pay at Pump", "You spent £40.00")!!.payee)
+        assertEquals("TESCO PAY AT PUMP 3012", BankAlertParser.parse("Card payment", "You spent £40.00 at TESCO PAY AT PUMP 3012")!!.payee)
+        // Cut to "Pump" by an earlier version.
+        assertEquals("Fuel", MerchantCategoriser.categoryFor("Pump 3012"))
+        assertEquals(null, MerchantCategoriser.categoryFor("Pumpkin Patch Farm"))
+    }
+
+    @Test
+    fun `a title that tells of the payment still gives only the name`() {
+        assertEquals("Alex", BankAlertParser.parse("Transfer to Alex", "£20.00 sent")!!.payee)
+        assertEquals("Tesco", BankAlertParser.parse("Payment at Tesco", "£12.00 spent")!!.payee)
+        assertEquals("TESCO", BankAlertParser.parse("You've spent £9.00 at TESCO", null)!!.payee)
+        assertEquals("Boots", BankAlertParser.parse("Contactless at Boots", "£4.00 spent")!!.payee)
     }
 }
