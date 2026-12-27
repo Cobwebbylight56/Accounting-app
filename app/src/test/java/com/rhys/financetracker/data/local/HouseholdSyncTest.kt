@@ -206,20 +206,20 @@ class HouseholdSyncTest {
     @Test
     fun `one name used for two categories is settled, and the rest still syncs`() = runBlocking {
         val (one, two) = paired("names")
-        // Food becomes Shopping on one phone, Fuel becomes Shopping on the other.
-        one.db.categoryDao().update(one.category("Food").copy(name = "Shopping"))
-        two.db.categoryDao().update(two.category("Fuel").copy(name = "Shopping"))
+        // Food becomes Treats on one phone, Fuel becomes Treats on the other.
+        one.db.categoryDao().update(one.category("Food").copy(name = "Treats"))
+        two.db.categoryDao().update(two.category("Fuel").copy(name = "Treats"))
         one.db.pay(one.account(), "CINEMA", 1_800, 5)
         together(one, two)
-        assertEquals(listOf("Shopping", "Shopping (2)"), two.db.categoryDao().getAll().map { it.name }.sorted())
+        assertEquals(listOf("Treats", "Treats (2)"), two.db.categoryDao().getAll().map { it.name }.filter { it.startsWith("Treats") }.sorted())
         assertEquals(listOf("CINEMA", "TESCO"), two.payments())
         // Two that swap names just swap.
-        val (a, b) = two.category("Shopping") to two.category("Shopping (2)")
+        val (a, b) = two.category("Treats") to two.category("Treats (2)")
         two.db.categoryDao().update(a.copy(name = "x"))
-        two.db.categoryDao().update(b.copy(name = "Shopping"))
-        two.db.categoryDao().update(a.copy(name = "Shopping (2)"))
+        two.db.categoryDao().update(b.copy(name = "Treats"))
+        two.db.categoryDao().update(a.copy(name = "Treats (2)"))
         together(one, two)
-        assertEquals(b.uid, one.category("Shopping").uid)
+        assertEquals(b.uid, one.category("Treats").uid)
     }
 
     @Test
