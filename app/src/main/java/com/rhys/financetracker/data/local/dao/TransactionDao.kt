@@ -1123,7 +1123,10 @@ interface TransactionDao {
         """
         SELECT DISTINCT substr(t.date, 1, 7) AS month FROM transactions t
         WHERE t.is_archived = 0 AND t.source = 'STATEMENT'
-          AND (t.account_id = :accountId OR t.transfer_account_id = :accountId)
+          -- A move may have been read off the other account's statement.
+          AND ((t.account_id = :accountId AND t.type != 'TRANSFER') OR EXISTS (
+                SELECT 1 FROM import_batch_entries e JOIN import_batches b ON b.id = e.batch_id
+                WHERE e.transaction_id = t.id AND b.account_id = :accountId))
         ORDER BY month ASC
         """,
     )

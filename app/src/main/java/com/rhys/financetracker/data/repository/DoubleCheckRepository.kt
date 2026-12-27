@@ -34,14 +34,18 @@ data class PersonDoubleCheck(
 
 /** What putting payments away changed, to put it all back. */
 data class PutAway(
+    /** How many were put away. */
+    val count: Int,
+    /** When: a row changed since isn't overwritten by an undo. */
+    val at: Long,
     val before: List<TransactionEntity>,
     /** Receipt id to the payment it was on. */
     val receipts: Map<Long, Long>,
     /** Payment the breakdown moved to, and the one it came from. */
     val splits: Map<Long, Long>,
-) {
-    val count: Int get() = before.count { !it.isArchived }
-}
+    /** The ones put away, among [before]. */
+    val extras: Set<Long>,
+)
 
 /**
  * Goes over everything uploaded for one person, and acts on what they decide.
@@ -60,8 +64,9 @@ class DoubleCheckRepository @Inject constructor(
         runCatchingApp("Could not finish the double check") {
             val person = database.personDao().getById(personId) ?: error("That person is no longer here")
             val everyAccount = database.accountDao().getAll()
-            val theirs = everyAccount.filter { it.personId == personId && !it.isArchived }.map {
-                DoubleCheck.Account(it.id, it.uid, it.name, StatementGaps.monthly(it.type, it.holding))
+            // And the ones that are nobody's: they're on no person's page.
+            val theirs = everyAccount.filter { (it.personId == personId || it.personId == null) && !it.isArchived }.map {
+                DoubleCheck.Account(it.id, it.uid, it.name, StatementGaps.monthly(it.type, it.holding), it.openingBalanceDate, it.balanceReadAt)
             }
             val ids = theirs.map { it.id }.toSet()
             val settings = settingsRepository.settings.first()
@@ -104,12 +109,14 @@ class DoubleCheckRepository @Inject constructor(
                     val before = mutableListOf<TransactionEntity>()
                     val receipts = mutableMapOf<Long, Long>()
                     val splits = mutableMapOf<Long, Long>()
+                    val extras = mutableSetOf<Long>()
                     for (pair in doubles) {
                         // As they are now: the page may have been open a while.
                         val keep = transactions.getById(pair.keep.id)?.takeIf { !it.isArchived } ?: continue
                         val extra = transactions.getById(pair.extra.id)?.takeIf { !it.isArchived } ?: continue
                         before += extra
                         before += keep
+                        extras += extra.id
                         transactions.update(merged(keep, extra).copy(updatedAt = now))
                         val theirs = database.receiptDao().getFor(extra.id)
                         theirs.forEach { receipts[it.id] = extra.id }
@@ -123,20 +130,28 @@ class DoubleCheckRepository @Inject constructor(
                     for (payment in payments) {
                         val row = transactions.getById(payment.id)?.takeIf { !it.isArchived } ?: continue
                         before += row
+                        extras += row.id
                         transactions.update(row.copy(isArchived = true, notes = noted(row.notes, NOT_ON_IT), updatedAt = now))
                     }
-                    PutAway(before, receipts, splits)
+                    PutAway(extras.size, now, before, receipts, splits, extras)
                 }
             }
         }
 
-    /** Puts everything back as it was. */
+    /** Puts everything back as it was, apart from what's been changed since. */
     suspend fun putBack(away: PutAway): AppResult<Unit> = withContext(ioDispatcher) {
         runCatchingApp("Could not put that back") {
             database.withTransaction {
                 away.splits.forEach { (keep, extra) -> database.splitDao().moveAll(from = keep, to = extra) }
                 away.receipts.entries.groupBy({ it.value }, { it.key }).forEach { (payment, ids) -> database.receiptDao().moveTo(ids, payment) }
-                away.before.forEach { database.transactionDao().update(it) }
+                away.before.forEach { row ->
+                    val now = database.transactionDao().getById(row.id) ?: return@forEach
+                    if (now.updatedAt == away.at) {
+                        database.transactionDao().update(row)
+                    } else if (row.id in away.extras) {
+                        database.transactionDao().setArchived(row.id, false, Instant.now().toEpochMilli())
+                    }
+                }
             }
         }
     }

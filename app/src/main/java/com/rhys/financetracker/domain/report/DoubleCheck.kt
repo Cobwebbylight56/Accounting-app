@@ -28,8 +28,26 @@ import kotlin.math.abs
  */
 object DoubleCheck {
 
-    /** One of the person's accounts. [monthly]: its bank sends a statement every month. */
-    data class Account(val id: Long, val uid: String, val name: String, val monthly: Boolean)
+    /**
+     * One of the person's accounts. [monthly]: its bank sends a statement
+     * every month. [balanceDate] and [balanceReadAt] are the day its balance
+     * is given for and when that was read, as AccountDao.COUNTS uses them.
+     */
+    data class Account(
+        val id: Long,
+        val uid: String,
+        val name: String,
+        val monthly: Boolean,
+        val balanceDate: LocalDate = LocalDate.MIN,
+        val balanceReadAt: Long = 0L,
+    ) {
+        /** Whether [row] moves this account's balance on, or is inside the figure already. */
+        internal fun counts(row: TransactionEntity): Boolean =
+            row.date.isAfter(balanceDate) || (
+                row.date == balanceDate &&
+                    (row.source == RecordSource.MANUAL || (row.source == RecordSource.LIVE && row.createdAt > balanceReadAt))
+                )
+    }
 
     sealed interface Finding {
         val accountId: Long
@@ -42,6 +60,9 @@ object DoubleCheck {
     data class MissingMonths(override val accountId: Long, val months: List<YearMonth>) : Finding {
         override val key = "months:$accountId"
     }
+
+    /** Longer than a statement's worth between two of them: one from the middle of the month to the next, missing. */
+    data class QuietStretch(override val accountId: Long, val from: LocalDate, val to: LocalDate, override val key: String) : Finding
 
     /** An account whose bank sends statements, with none in at all. */
     data class NoStatements(override val accountId: Long, override val key: String) : Finding
@@ -157,11 +178,12 @@ object DoubleCheck {
             }
             if (missing.isNotEmpty()) findings += MissingMonths(book.account.id, missing)
             book.sums(missing, proven, findings)
+            if (book.account.monthly) book.quietStretches(missing, proven, findings)
         }
         for (book in books) book.doubles(proven, paired, findings)
         for (book in books) {
-            book.notOnStatement(paired, findings)
-            book.missingBills(rules, findings)
+            book.notOnStatement(proven, paired, findings)
+            book.missingBills(rules, proven, findings)
             book.deletedSince(batchOf, findings)
         }
         findings += onTwoAccounts(books, rows)
@@ -181,6 +203,7 @@ object DoubleCheck {
     private fun order(finding: Finding): Int = when (finding) {
         is DoesNotAddUp -> 0
         is MissingMonths -> 1
+        is QuietStretch -> 1
         is NoStatements -> 2
         is OnTwoAccounts -> 3
         is Doubled -> if (finding.sure) 4 else 5
@@ -210,16 +233,25 @@ object DoubleCheck {
         val batches: List<ImportBatchEntity>,
         val importOf: (TransactionEntity) -> ImportBatchEntity?,
     ) {
-        private val statementRows = rows.filter(::fromStatement)
+        /**
+         * What this account's own statements say. A move read off the other
+         * account's statement sits on this one too, and says nothing about
+         * whether this one's statement is in.
+         */
+        private val ownStatementRows = rows.filter { row ->
+            fromStatement(row) && if (row.type == TransactionType.TRANSFER) importOf(row)?.accountId == account.id else row.accountId == account.id
+        }
 
-        /** The stretches statements cover, joined where one leads into the next. */
-        private val covered: List<ClosedRange<LocalDate>> = buildList {
+        /** The days statements cover, joined only where one runs straight into the next. */
+        private val covered: List<ClosedRange<LocalDate>> = joined(1)
+
+        private fun joined(apart: Long): List<ClosedRange<LocalDate>> = buildList {
             val spans = batches.mapNotNull { b -> if (b.firstDate != null && b.lastDate != null) b.firstDate..b.lastDate else null } +
                 // From before imports were listed, or from the other phone.
-                runs(statementRows.filter { it.accountId == account.id && importOf(it) == null }.map { it.date }, QUIET_DAYS)
+                runs(ownStatementRows.filter { importOf(it) == null }.map { it.date }, QUIET_DAYS)
             for (span in spans.sortedBy { it.start }) {
                 val last = lastOrNull()
-                if (last != null && !span.start.isAfter(last.endInclusive.plusDays(JOIN_DAYS))) {
+                if (last != null && !span.start.isAfter(last.endInclusive.plusDays(apart))) {
                     this[lastIndex] = last.start..maxOf(last.endInclusive, span.endInclusive)
                 } else {
                     add(span)
@@ -236,12 +268,33 @@ object DoubleCheck {
             return found
         }
 
-        /** Whether a statement would show a payment on [date], given a few days to reach it. */
-        fun isCovered(date: LocalDate): Boolean =
-            covered.any { !date.isBefore(it.start) && !date.isAfter(it.endInclusive.minusDays(SETTLE_DAYS)) }
+        /**
+         * Whether a statement would show a payment on [date], given a few
+         * days to reach it. The days between one file's last payment and the
+         * next one's first aren't known to be in either, unless the balances
+         * prove the stretch.
+         */
+        private fun isCovered(date: LocalDate, proven: List<Proven>): Boolean =
+            covered.any { !date.isBefore(it.start) && !date.isAfter(it.endInclusive.minusDays(SETTLE_DAYS)) } ||
+                proven.any { it.accountId == account.id && date.isAfter(it.from) && !date.isAfter(it.to.minusDays(SETTLE_DAYS)) }
+
+        /**
+         * A whole statement can go missing without a whole month being bare,
+         * when they run from the 15th to the 14th.
+         */
+        fun quietStretches(missing: List<YearMonth>, proven: List<Proven>, findings: MutableList<Finding>) {
+            for ((a, b) in covered.zipWithNext()) {
+                val from = a.endInclusive
+                val to = b.start
+                if (ChronoUnit.DAYS.between(from, to) <= STATEMENT_DAYS) continue
+                if (missing.any { !it.atEndOfMonth().isBefore(from) && !it.atDay(1).isAfter(to) }) continue
+                if (proven.any { it.accountId == account.id && !it.from.isAfter(from) && !it.to.isBefore(to) }) continue
+                findings += QuietStretch(account.id, from, to, "quiet:${account.uid}:$from:$to")
+            }
+        }
 
         fun months(): Set<YearMonth> =
-            statementRows.map { YearMonth.from(it.date) }.toSet() +
+            ownStatementRows.map { YearMonth.from(it.date) }.toSet() +
                 batches.flatMap { b ->
                     if (b.firstDate == null || b.lastDate == null) return@flatMap emptyList()
                     generateSequence(YearMonth.from(b.firstDate)) { it.plusMonths(1) }.takeWhile { !it.isAfter(YearMonth.from(b.lastDate)) }.toList()
@@ -298,6 +351,20 @@ object DoubleCheck {
                         minOf(days(row.date, a.date), days(row.date, b.date)) <= EDGE_DAYS
                 }
                 if (slipped) continue
+                // Around a closing day a payment can be either side of it: one
+                // that reached the bank late, in a later file with an earlier
+                // date, or an alert the next statement put right.
+                fun unsure(closing: Closing) = rows.filter { row ->
+                    val import = importOf(row)
+                    fromStatement(row) && days(row.date, closing.date) <= QUIET_DAYS && (
+                        (!row.date.isAfter(closing.date) && import?.accountId == account.id && import.importedAt > closing.batch.importedAt) ||
+                            (row.date == closing.date && import == null)
+                        )
+                }.map { effect(it, account.id) }
+                val before = unsure(a)
+                val after = unsure(b).map { -it }
+                val explained = setOf(before.sum(), after.sum(), before.sum() + after.sum()) + before + before.map { -it } + after + after.map { -it }
+                if (off in explained) continue
                 findings += DoesNotAddUp(
                     accountId = account.id,
                     from = a.date,
@@ -324,14 +391,37 @@ object DoubleCheck {
                     }
                 }
             }
+            // One file brought in twice with every payment worded differently
+            // doubles nearly all it shares with the first. A single look-alike
+            // between two files is more likely a real one the first missed.
+            val sameFile = pairs.mapNotNull { files(it) }.groupingBy { it }.eachCount().filter { (files, shared) ->
+                val (one, other) = files.toList().map { id -> batches.first { it.id == id } }
+                val from = maxOf(one.firstDate!!, other.firstDate!!)
+                val to = minOf(one.lastDate!!, other.lastDate!!)
+                val most = files.maxOf { id -> rows.count { it.date in from..to && importOf(it)?.id == id } }
+                shared >= SAME_FILE && shared >= most * SAME_SHARE
+            }.keys
+            for (i in pairs.indices) if (files(pairs[i]) in sameFile) pairs[i] = Pair(pairs[i].a, pairs[i].b, true)
             // The surest and nearest first, and each payment in one pair only.
             for (pair in pairs.sortedWith(compareBy({ !it.sure }, { days(it.a.date, it.b.date) }, { it.a.id }, { it.b.id }))) {
                 if (pair.a.id in paired || pair.b.id in paired) continue
                 paired += pair.a.id
                 paired += pair.b.id
                 val keep = keeper(pair.a, pair.b)
-                findings += Doubled(account.id, keep, if (keep === pair.a) pair.b else pair.a, pair.sure)
+                val extra = if (keep === pair.a) pair.b else pair.a
+                // Dated either side of the day the balance is given for, the
+                // extra is the one that moves it: put away, the balance would
+                // be wrong. RepaymentPairing leaves these alone too.
+                if (account.counts(extra) && !account.counts(keep)) continue
+                findings += Doubled(account.id, keep, extra, pair.sure)
             }
+        }
+
+        /** The two files a pair came from, when both are this account's and differ. */
+        private fun files(pair: Pair): Set<Long>? {
+            val one = importOf(pair.a) ?: return null
+            val other = importOf(pair.b) ?: return null
+            return setOf(one.id, other.id).takeIf { it.size == 2 && one.accountId == account.id && other.accountId == account.id }
         }
 
         /** Whether two payments of the same amount are one: true for surely, false for maybe, null for no. */
@@ -356,10 +446,10 @@ object DoubleCheck {
                     val other = importOf(b)
                     when {
                         from != null && other != null && from.id == other.id -> null
-                        // Two files that both cover both days would each have
-                        // had both, if there were two.
+                        // Two files that both cover both days should each have
+                        // had both, if there were two: maybe. See sameFile.
                         from != null && other != null && from.accountId == other.accountId ->
-                            if (gap <= NEAR_DAYS && covers(from, b.date) && covers(other, a.date)) agree else null
+                            if (gap <= NEAR_DAYS && covers(from, b.date) && covers(other, a.date)) false else null
                         gap == 0L || (moveAndTold && gap <= NEAR_DAYS) -> false
                         else -> null
                     }
@@ -369,7 +459,7 @@ object DoubleCheck {
                     val reach = if (remembered.recurringRuleId != null || remembered.source == RecordSource.SPREADSHEET) FAR_DAYS else NEAR_DAYS
                     when {
                         gap > reach -> null
-                        isCovered(remembered.date) -> agree && gap <= NEAR_DAYS
+                        isCovered(remembered.date, proven) -> agree && gap <= NEAR_DAYS
                         gap <= 1 -> false
                         else -> null
                     }
@@ -394,13 +484,16 @@ object DoubleCheck {
 
         // ------------------------------------------------------- not on them
 
-        fun notOnStatement(paired: Set<Long>, findings: MutableList<Finding>) {
-            rows.filter { it.accountId == account.id && !fromStatement(it) && it.id !in paired && isCovered(it.date) }
+        fun notOnStatement(proven: List<Proven>, paired: Set<Long>, findings: MutableList<Finding>) {
+            rows.filter { it.accountId == account.id && !fromStatement(it) && it.id !in paired && isCovered(it.date, proven) }
                 .sortedByDescending { it.date }
                 .forEach { findings += NotOnStatement(account.id, it) }
         }
 
-        fun missingBills(rules: List<RecurringRuleEntity>, findings: MutableList<Finding>) {
+        fun missingBills(rules: List<RecurringRuleEntity>, proven: List<Proven>, findings: MutableList<Finding>) {
+            // A bill can go out on the quiet day or two between statements.
+            val days = joined(BETWEEN_DAYS) + proven.filter { it.accountId == account.id }.map { it.from.plusDays(1)..it.to }
+            val end = days.maxOfOrNull { it.endInclusive } ?: return
             for (rule in rules) {
                 if (rule.accountId != account.id || rule.type == TransactionType.INCOME || rule.frequency in TOO_OFTEN) continue
                 fun isIt(row: TransactionEntity, due: LocalDate): Boolean {
@@ -410,9 +503,9 @@ object DoubleCheck {
                 }
                 val due = generateSequence(0) { it + 1 }.take(MAX_DUE)
                     .map { RecurrenceCalculator.occurrenceDate(rule.startDate, rule.frequency, rule.interval, it) }
-                    .takeWhile { date -> covered.lastOrNull()?.let { !date.isAfter(it.endInclusive) } == true && (rule.endDate == null || !date.isAfter(rule.endDate)) }
+                    .takeWhile { date -> !date.isAfter(end) && (rule.endDate == null || !date.isAfter(rule.endDate)) }
                     // Its day, and the days either side it could have gone out on.
-                    .filter { date -> covered.any { !date.minusDays(BILL_DAYS).isBefore(it.start) && !date.plusDays(BILL_DAYS).isAfter(it.endInclusive) } }
+                    .filter { date -> days.any { !date.minusDays(BILL_DAYS).isBefore(it.start) && !date.plusDays(BILL_DAYS).isAfter(it.endInclusive) } }
                     .toList()
                 val (seen, unseen) = due.partition { date -> rows.any { isIt(it, date) } }
                 // Never seen at all, the statement probably calls it something else.
@@ -467,8 +560,11 @@ object DoubleCheck {
     /** …or this, for one added on its usual day or written down by hand in a sheet. */
     private const val FAR_DAYS = 7L
 
-    /** One statement's last payment to the next one's first. */
-    private const val JOIN_DAYS = 7L
+    /** One statement's last payment to the next one's first, with nothing likely between. */
+    private const val BETWEEN_DAYS = 4L
+
+    /** Longer than this with nothing in, and a month's statement could be missing. */
+    private const val STATEMENT_DAYS = 27L
 
     /** The longest quiet spell inside one statement. */
     private const val QUIET_DAYS = 10L
@@ -483,6 +579,9 @@ object DoubleCheck {
     /** This many payments the same on two accounts, and this share of them, is one statement. */
     private const val SAME_STATEMENT = 5
     private const val SAME_SHARE = 0.6
+
+    /** This many payments shared between two files, and they may be one file. */
+    private const val SAME_FILE = 3
 
     /** Too frequent for a missed one to be told from an early or late one. */
     private val TOO_OFTEN = setOf(Frequency.ONE_OFF, Frequency.DAILY, Frequency.WEEKLY, Frequency.FORTNIGHTLY, Frequency.CUSTOM_DAYS)

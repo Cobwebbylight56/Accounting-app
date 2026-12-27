@@ -31,6 +31,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -67,6 +68,7 @@ import com.rhys.financetracker.ui.theme.FinanceTheme
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
 import kotlin.math.abs
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
@@ -92,61 +94,67 @@ class DoubleCheckViewModel @Inject constructor(
     private val _state = MutableStateFlow(DoubleCheckState())
     val state: StateFlow<DoubleCheckState> = _state
 
+    /** The check running, so an older one can't finish last and bring back what's been dealt with. */
+    private var checking: Job? = null
+
+    /** A tap being carried out: a second one meanwhile would find it done, and lose its Undo. */
+    private var acting: Job? = null
+
     /** On opening, and on coming back from a payment, an account or an import. */
     fun check() {
-        viewModelScope.launch {
+        checking?.cancel()
+        checking = viewModelScope.launch {
             _state.update { it.copy(isChecking = true) }
-            recheck()
-        }
-    }
-
-    private suspend fun recheck() {
-        val result = doubleCheck.check(personId)
-        _state.update {
-            when (result) {
-                is AppResult.Success -> it.copy(isChecking = false, result = result.data, error = null)
-                is AppResult.Failure -> it.copy(isChecking = false, error = result.message)
+            val result = doubleCheck.check(personId)
+            _state.update {
+                when (result) {
+                    is AppResult.Success -> it.copy(isChecking = false, result = result.data, error = null)
+                    is AppResult.Failure -> it.copy(isChecking = false, error = result.message)
+                }
             }
         }
     }
 
+    private fun act(what: suspend () -> Unit) {
+        if (acting?.isActive == true) return
+        checking?.cancel()
+        acting = viewModelScope.launch {
+            what()
+            check()
+        }
+    }
+
     fun putAway(doubles: List<DoubleCheck.Doubled> = emptyList(), payments: List<TransactionEntity> = emptyList()) {
-        viewModelScope.launch {
+        act {
             when (val away = doubleCheck.putAway(doubles, payments)) {
-                is AppResult.Success -> {
-                    val count = doubles.size + payments.size
+                is AppResult.Success -> if (away.data.count > 0) {
+                    val count = away.data.count
                     _state.update {
                         it.copy(message = if (count == 1) "Put away: it no longer counts" else "$count put away: they no longer count", putAway = away.data, saidRight = null)
                     }
                 }
                 is AppResult.Failure -> _state.update { it.copy(message = away.message, putAway = null, saidRight = null) }
             }
-            recheck()
         }
     }
 
     fun itsRight(finding: DoubleCheck.Finding) {
-        viewModelScope.launch {
+        act {
             doubleCheck.itsRight(finding)
             _state.update { it.copy(message = "Won't be pointed out again", putAway = null, saidRight = finding) }
-            recheck()
         }
     }
 
     fun statementNoteRight(accountId: Long) {
-        viewModelScope.launch {
-            doubleCheck.statementNoteRight(accountId)
-            recheck()
-        }
+        act { doubleCheck.statementNoteRight(accountId) }
     }
 
     fun undo(state: DoubleCheckState) {
-        viewModelScope.launch {
+        act {
             state.putAway?.let { away ->
                 (doubleCheck.putBack(away) as? AppResult.Failure)?.let { failed -> _state.update { it.copy(message = failed.message) } }
             }
             state.saidRight?.let { doubleCheck.notRightAfterAll(it) }
-            recheck()
         }
     }
 
@@ -167,6 +175,9 @@ fun DoubleCheckScreen(
     val snackbar = remember { SnackbarHostState() }
 
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { viewModel.check() }
+    // Undo is for now: coming back from another page, the payment may have
+    // been changed since.
+    DisposableEffect(Unit) { onDispose { viewModel.messageShown() } }
     // Keyed on what was done too: two alike in a row are two messages, each with its own Undo.
     LaunchedEffect(state.message, state.putAway, state.saidRight) {
         val text = state.message ?: return@LaunchedEffect
@@ -241,24 +252,25 @@ internal fun DoubleCheckResult(
         }
 
         val months = findings.filterIsInstance<DoubleCheck.MissingMonths>()
+        val quiet = findings.filterIsInstance<DoubleCheck.QuietStretch>()
         val none = findings.filterIsInstance<DoubleCheck.NoStatements>()
-        if (months.isNotEmpty() || none.isNotEmpty()) {
+        if (months.isNotEmpty() || quiet.isNotEmpty() || none.isNotEmpty()) {
             SectionCard(title = "Statements missing") {
-                Things(months + none) { thing ->
+                Things(months + quiet + none) { thing ->
                     Thing(
                         title = name(thing.accountId),
-                        detail = if (thing is DoubleCheck.MissingMonths) {
-                            thing.months.joinToString(", ") { DateUtils.formatMonth(it) }
-                        } else {
-                            "No statements in yet, so there's nothing to check it against."
+                        detail = when (thing) {
+                            is DoubleCheck.MissingMonths -> thing.months.joinToString(", ") { DateUtils.formatMonth(it) }
+                            is DoubleCheck.QuietStretch -> "Nothing between ${DateUtils.format(thing.from)} and ${DateUtils.format(thing.to)}: long enough for a statement to be missing."
+                            else -> "No statements in yet, so there's nothing to check it against."
                         },
                     ) {
                         OutlinedButton(onClick = { onImportFor(thing.accountId) }) { Text("Import") }
                         TextButton(onClick = { onRight(thing) }) {
                             Text(
                                 when {
-                                    thing is DoubleCheck.NoStatements -> "It's fine"
-                                    (thing as DoubleCheck.MissingMonths).months.size == 1 -> "It was empty"
+                                    thing !is DoubleCheck.MissingMonths -> "It's fine"
+                                    thing.months.size == 1 -> "It was empty"
                                     else -> "They were empty"
                                 },
                             )
@@ -287,7 +299,11 @@ internal fun DoubleCheckResult(
         val doubles = findings.filterIsInstance<DoubleCheck.Doubled>()
         doubles.filter { it.sure }.takeIf { it.isNotEmpty() }?.let { sure ->
             SectionCard(title = "In twice", subtitle = "${counted(sure.size, "payment")} · ${Money.format(sure.sumOf { it.extra.amountMinor })} counted once too often") {
-                All("Put all ${sure.size} extra copies away", sure.size) { onPutAway(sure, emptyList()) }
+                All(
+                    label = "Put all ${sure.size} extra copies away",
+                    count = sure.size,
+                    ask = "The other copy of each stays, so each is counted once. Look down the list first.",
+                ) { onPutAway(sure, emptyList()) }
                 Things(sure) { DoubledRow(it, name(it.accountId), onOpenPayment, onPutAway, onRight) }
             }
         }
@@ -351,8 +367,9 @@ internal fun DoubleCheckResult(
 @Composable
 private fun Answer(result: PersonDoubleCheck) {
     val report = result.report
+    val unproven = result.checked.filter { account -> report.proven.none { it.accountId == account.id } }
     val count = report.findings.size + result.statementNotes.size
-    SectionCard(title = if (count == 0) "✓ All good" else "${counted(count, "thing")} to look at") {
+    SectionCard(title = if (count == 0) "✓ Nothing to look at" else "${counted(count, "thing")} to look at") {
         Column(
             modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
             verticalArrangement = Arrangement.spacedBy(6.dp),
@@ -363,7 +380,11 @@ private fun Answer(result: PersonDoubleCheck) {
                     report.payments == 0 -> "Nothing has been uploaded for ${result.personName} yet."
                     else -> "Went over ${counted(report.payments, "payment")} and ${counted(report.statements, "statement")} on " +
                         "${counted(result.checked.size, "account")}, ${report.from?.let(DateUtils::format)} to ${report.to?.let(DateUtils::format)}." +
-                        if (count == 0) " Nothing missing, and nothing in twice." else ""
+                        when {
+                            count > 0 -> ""
+                            unproven.isEmpty() -> " Nothing missing, and nothing in twice."
+                            else -> " Nothing stood out as missing or in twice."
+                        }
                 },
                 style = MaterialTheme.typography.bodyMedium,
             )
@@ -375,7 +396,6 @@ private fun Answer(result: PersonDoubleCheck) {
                     color = FinanceTheme.colors.positive,
                 )
             }
-            val unproven = result.checked.filter { account -> report.proven.none { it.accountId == account.id } }
             if (report.payments > 0 && unproven.isNotEmpty()) {
                 Text(
                     text = "No bank balances to prove it with: ${unproven.joinToString(", ") { it.name }}. " +
@@ -453,13 +473,13 @@ private fun Copy(label: String, row: TransactionEntity, onOpen: () -> Unit) {
     }
 }
 
-/** A button for every one of a list at once, when there's more than one; [ask] checks first. */
+/** A button for every one of a list at once, when there's more than one, checking with [ask] first. */
 @Composable
-private fun All(label: String, count: Int, ask: String? = null, onAll: () -> Unit) {
+private fun All(label: String, count: Int, ask: String, onAll: () -> Unit) {
     if (count < 2) return
     var asking by remember { mutableStateOf(false) }
-    Button(onClick = { if (ask == null) onAll() else asking = true }, modifier = Modifier.fillMaxWidth()) { Text(label) }
-    if (asking && ask != null) {
+    Button(onClick = { asking = true }, modifier = Modifier.fillMaxWidth()) { Text(label) }
+    if (asking) {
         ConfirmDialog(
             title = "$label?",
             message = ask,

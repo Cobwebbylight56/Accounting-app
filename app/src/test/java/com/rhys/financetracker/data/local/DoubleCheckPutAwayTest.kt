@@ -70,7 +70,8 @@ class DoubleCheckPutAwayTest {
         assertEquals(read, pair.keep.id)
 
         val away = repository.putAway(doubles = listOf(pair)).get()
-        assertEquals(1 + 1, away.before.size)
+        assertEquals(1, away.count)
+        assertEquals("a second tap finds nothing left to do", 0, repository.putAway(doubles = listOf(pair)).get().count)
         assertTrue(db.transactionDao().getById(typed)!!.isArchived)
         assertEquals("filed as it was by hand", phone, db.transactionDao().getById(read)!!.categoryId)
         assertEquals(read, db.receiptDao().getAll().single().transactionId)
@@ -82,6 +83,13 @@ class DoubleCheckPutAwayTest {
         assertEquals(null, db.transactionDao().getById(read)!!.categoryId)
         assertEquals(typed, db.receiptDao().getAll().single().transactionId)
         assertEquals(typed, db.splitDao().getAll().single().transactionId)
+
+        // Changed since: Undo brings the extra back and leaves the change.
+        val again = repository.putAway(doubles = listOf(pair)).get()
+        db.transactionDao().update(db.transactionDao().getById(read)!!.copy(notes = "Mine", updatedAt = again.at + 1))
+        repository.putBack(again).get()
+        assertFalse(db.transactionDao().getById(typed)!!.isArchived)
+        assertEquals("Mine", db.transactionDao().getById(read)!!.notes)
 
         // Both real: not pointed out again, until that's taken back.
         repository.itsRight(pair)

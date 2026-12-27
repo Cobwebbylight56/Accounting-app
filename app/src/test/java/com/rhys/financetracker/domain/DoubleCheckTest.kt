@@ -136,12 +136,85 @@ class DoubleCheckTest {
     }
 
     @Test
-    fun `two files of one month that word a payment differently hold it twice`() {
+    fun `one file brought in twice with other wording holds it all twice`() {
         statement(1, day(3, 1), day(3, 31))
         statement(2, day(3, 1), day(3, 31))
-        row(day(3, 9), "TESCO STORES 3294 LEEDS", 2_150, batch = 1)
-        row(day(3, 9), "Tesco Stores", 2_150, batch = 2)
-        assertTrue(check().all<DoubleCheck.Doubled>().single().sure)
+        for ((d, a, b) in listOf(Triple(3, "TESCO STORES 3294 LEEDS", "Tesco Stores"), Triple(9, "BOOTS 0114 LEEDS", "Boots"), Triple(20, "SHELL ROUNDHAY", "Shell"))) {
+            row(day(3, d), a, 2_000L + d, batch = 1)
+            row(day(3, d), b, 2_000L + d, batch = 2)
+        }
+        val pairs = check().all<DoubleCheck.Doubled>()
+        assertEquals(3, pairs.size)
+        assertTrue(pairs.all { it.sure })
+    }
+
+    @Test
+    fun `a payment the first file missed is only maybe a double`() {
+        // Downloaded on the 11th, before the 10th's had reached the bank's list.
+        statement(1, day(3, 1), day(3, 11))
+        statement(2, day(3, 1), day(3, 31))
+        row(day(3, 9), "TESCO STORES 3294", 1_000, batch = 1)
+        row(day(3, 11), "BOOTS", 700, batch = 1)
+        row(day(3, 10), "TESCO STORES 3294", 1_000, batch = 2)
+        row(day(3, 31), "RENT", 50_000, batch = 2)
+        assertFalse(check().all<DoubleCheck.Doubled>().single().sure)
+    }
+
+    @Test
+    fun `days between two files aren't covered by either`() {
+        statement(1, day(1, 1), day(1, 24))
+        statement(2, day(1, 31), day(2, 28))
+        row(day(1, 24), "TESCO PUMP", 4_000, batch = 1)
+        row(day(2, 28), "RENT", 50_000, batch = 2)
+        row(day(1, 27), "CAR SERVICE", 25_000, source = RecordSource.LIVE, hash = "live:bank:1")
+        row(day(1, 27), "TESCO PUMP", 4_000, source = RecordSource.LIVE, hash = "live:bank:2")
+        val report = check(on = day(3, 10))
+        assertTrue(report.all<DoubleCheck.NotOnStatement>().isEmpty())
+        assertTrue(report.all<DoubleCheck.Doubled>().none { it.sure })
+    }
+
+    @Test
+    fun `another account's statement doesn't cover this one`() {
+        // Moves off the saver's statement, on the other phone, where imports aren't listed.
+        listOf(2, 9, 16, 23, 30).forEach { d ->
+            row(day(3, d), "TO SAVER", 2_000, source = RecordSource.STATEMENT, type = TransactionType.TRANSFER, to = 2)
+        }
+        row(day(3, 12), "DENTIST", 6_000, source = RecordSource.LIVE, hash = "live:bank:1")
+        val report = check()
+        assertTrue(report.all<DoubleCheck.NotOnStatement>().isEmpty())
+        assertEquals(1, report.all<DoubleCheck.NoStatements>().size)
+    }
+
+    @Test
+    fun `a statement missing from the 15th to the 14th is noticed`() {
+        statement(1, day(1, 15), day(2, 14))
+        statement(2, day(3, 15), day(4, 14))
+        listOf(day(1, 15) to 1L, day(2, 14) to 1L, day(3, 15) to 2L, day(4, 14) to 2L).forEach { (d, b) -> row(d, "SHOP $d", 1_000, batch = b) }
+        val report = check(on = day(5, 2))
+        assertTrue(report.all<DoubleCheck.MissingMonths>().isEmpty())
+        val quiet = report.all<DoubleCheck.QuietStretch>().single()
+        assertEquals(day(2, 14), quiet.from)
+        assertEquals(day(3, 15), quiet.to)
+    }
+
+    @Test
+    fun `a repayment either side of the card's balance day isn't offered`() {
+        val card = DoubleCheck.Account(2, "acc-2", "Capital One", monthly = true, balanceDate = day(3, 10))
+        statement(1, day(3, 1), day(3, 31))
+        row(day(3, 9), "CAPITAL ONE DD", 5_000, batch = 1, type = TransactionType.TRANSFER, to = 2)
+        row(day(3, 11), "PAYMENT THANK YOU", 5_000, source = RecordSource.STATEMENT, type = TransactionType.INCOME, account = 2)
+        assertTrue(check(accounts = listOf(current, card)).all<DoubleCheck.Doubled>().isEmpty())
+        // Both after it: offered, as maybe.
+        assertEquals(1, check(accounts = listOf(current, card.copy(balanceDate = day(3, 1)))).all<DoubleCheck.Doubled>().size)
+    }
+
+    @Test
+    fun `a payment that reached the bank late isn't money missing`() {
+        threeGoodMonths()
+        // Dated in January, on February's file: outside January's closing balance.
+        val i = rows.indexOfFirst { it.description == "RENT" && it.amountMinor == 3_000L }
+        rows[i] = rows[i].copy(date = day(1, 29))
+        assertTrue(check().all<DoubleCheck.DoesNotAddUp>().isEmpty())
     }
 
     @Test
