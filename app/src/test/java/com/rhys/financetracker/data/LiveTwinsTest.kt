@@ -121,4 +121,16 @@ class LiveTwinsTest {
         // Or on the same account.
         assertEquals(1L, LiveTwins.sameAs("co.uk.Nationwide.Mobile", EXPENSE, now, listOf(pret), accountId = 2, payee = null)?.id)
     }
+
+    @Test
+    fun `two people's payments in the same minute, each told by their own bank, are two`() {
+        val sams = row(1, "co.uk.Nationwide.Mobile", accountId = 1, payee = "COSTA")
+        assertNull(LiveTwins.sameAs("com.grppl.android.shell.CMBlloydsTSB73", EXPENSE, sams.createdAt + 20_000, listOf(sams), accountId = 2, payee = "COSTA"))
+        // The wallet guessing the wrong account is still the one tap.
+        val tap = row(2, "com.google.android.apps.walletnfcrel", accountId = 1, payee = "COSTA")
+        assertEquals(2L, LiveTwins.sameAs("com.grppl.android.shell.CMBlloydsTSB73", EXPENSE, tap.createdAt + 20_000, listOf(tap), accountId = 2, payee = null)?.id)
+    }
+
+    private fun row(id: Long, app: String, accountId: Long, payee: String) =
+        LiveTwins.Row(id, "live:$app:1000:450:EXPENSE", EXPENSE, accountId, createdAt = 1_000L, amountMinor = 450, description = payee)
 }

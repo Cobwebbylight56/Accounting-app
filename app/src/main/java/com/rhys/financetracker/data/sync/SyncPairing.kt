@@ -71,20 +71,11 @@ class SyncPairing @Inject constructor(@ApplicationContext private val context: C
         prefs.edit().putLong(KEY_LAST, at).apply()
     }
 
-    /** Proof of holding the secret, for the [challenge] the other phone sent. */
-    fun proof(challenge: String): String? {
+    /** Holding the secret, shown for [words]: what they are, SyncConversation says. */
+    fun proof(words: String): String? {
         val secret = prefs.getString(KEY_SECRET, null) ?: return null
         val mac = Mac.getInstance("HmacSHA256").apply { init(SecretKeySpec(secret.toByteArray(), "HmacSHA256")) }
-        return mac.doFinal(challenge.toByteArray()).joinToString("") { "%02x".format(it) }
-    }
-
-    /** A one-off challenge for the other phone to answer. */
-    fun challenge(): String = SyncIds.newUid()
-
-    /** Whether [answer] proves the other phone holds the secret. */
-    fun proves(challenge: String, answer: String): Boolean {
-        val expected = proof(challenge) ?: return false
-        return java.security.MessageDigest.isEqual(expected.toByteArray(), answer.toByteArray())
+        return mac.doFinal(words.toByteArray()).joinToString("") { "%02x".format(it) }
     }
 
     private companion object {

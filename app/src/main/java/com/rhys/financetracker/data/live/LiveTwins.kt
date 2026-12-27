@@ -54,9 +54,14 @@ object LiveTwins {
                 row.app == app -> false
                 else -> app in BankApps.ALSO_TOLD_BY_BANK || row.app in BankApps.ALSO_TOLD_BY_BANK
             } && (
-                // Seconds apart it's one tap told twice, whichever account a
-                // wallet guessed; hours apart it has to agree.
-                ago <= SAME_PAYMENT_MILLIS || accountId == null || row.accountId == accountId || payeesAgree(payee, row.description)
+                accountId == null || row.accountId == accountId ||
+                    // Seconds apart it's one tap told twice, whichever account
+                    // a wallet guessed; hours apart the payee has to agree. Two
+                    // banks, or one bank's two accounts, are two payments.
+                    (
+                        app != row.app && (app in BankApps.ALSO_TOLD_BY_BANK || row.app in BankApps.ALSO_TOLD_BY_BANK) &&
+                            (ago <= SAME_PAYMENT_MILLIS || payeesAgree(payee, row.description))
+                        )
                 )
         }.maxByOrNull { it.createdAt }
 

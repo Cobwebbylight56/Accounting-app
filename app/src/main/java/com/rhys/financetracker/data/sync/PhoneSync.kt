@@ -2,6 +2,8 @@ package com.rhys.financetracker.data.sync
 
 import android.content.Context
 import android.os.Build
+import android.os.SystemClock
+import com.google.android.gms.common.api.ApiException
 import com.google.android.gms.nearby.Nearby
 import com.google.android.gms.nearby.connection.AdvertisingOptions
 import com.google.android.gms.nearby.connection.ConnectionInfo
@@ -15,28 +17,26 @@ import com.google.android.gms.nearby.connection.Payload
 import com.google.android.gms.nearby.connection.PayloadCallback
 import com.google.android.gms.nearby.connection.PayloadTransferUpdate
 import com.google.android.gms.nearby.connection.Strategy
-import com.rhys.financetracker.core.result.AppResult
+import com.rhys.financetracker.data.local.AppDatabase
 import com.rhys.financetracker.data.receipts.ReceiptRepository
 import dagger.hilt.android.qualifiers.ApplicationContext
-import java.io.ByteArrayInputStream
-import java.io.ByteArrayOutputStream
-import java.io.DataInputStream
-import java.io.DataOutputStream
+import java.io.File
 import java.io.InputStream
-import java.util.zip.GZIPInputStream
-import java.util.zip.GZIPOutputStream
+import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
-import org.json.JSONArray
-import org.json.JSONObject
+import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * Two phones talking, side by side, over Bluetooth and Wi-Fi — Google's
@@ -44,10 +44,9 @@ import org.json.JSONObject
  * the internet, and Nearby encrypts the link.
  *
  * Both phones look for each other at once ([start]); the one whose name
- * sorts first asks to connect. Pairing the first time, both people check the
- * same four digits; after that a phone has to prove it holds the secret
- * agreed then before anything is sent. Each message is one stream: a type,
- * a JSON header, and a body — a household (gzipped) or a receipt picture.
+ * sorts first asks to connect. This finds the other phone and carries the
+ * messages, one at a time in order each way; what they say, and what each
+ * has to prove first, is SyncConversation's.
  */
 @Singleton
 class PhoneSync @Inject constructor(
@@ -82,299 +81,318 @@ class PhoneSync @Inject constructor(
     private val _state = MutableStateFlow<State>(State.Idle)
     val state: StateFlow<State> = _state
 
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val client by lazy { Nearby.getConnectionsClient(context) }
-    private val inbox = Mutex()
 
-    private var mode = Mode.SYNC
-    private var endpoint: String? = null
-    private var pendingDigitsFor: String? = null
-    private var myChallenge: String? = null
-    private var verified = false
-    private var secretForPairing: String? = null
-    private var theirSnapshot: JSONObject? = null
-    private var sentAll = false
-    private var gotAll = false
-    private var outcome: HouseholdSync.Outcome? = null
+    /** The try under way. What an earlier one's callbacks still say is ignored. */
+    @Volatile
+    private var session: Session? = null
 
     /** This phone's name as the other phone sees it. */
-    private val displayName: String get() = listOfNotNull(Build.MANUFACTURER?.replaceFirstChar { it.uppercase() }, Build.MODEL).joinToString(" ").ifBlank { "Phone" }
+    private val displayName: String
+        get() = listOfNotNull(Build.MANUFACTURER?.replaceFirstChar { it.uppercase() }, Build.MODEL).joinToString(" ").replace("|", " ").ifBlank { "Phone" }
 
+    @Synchronized
     fun start(mode: Mode) {
-        stop()
-        this.mode = mode
-        verified = false
-        theirSnapshot = null
-        sentAll = false
-        gotAll = false
-        outcome = null
-        secretForPairing = if (mode == Mode.PAIR_HOST) pairing.newSecret() else null
+        session?.end()
         _state.value = State.Looking
-        val name = listOf(pairing.device, mode.name, displayName.replace("|", " ")).joinToString("|")
-        val strategy = Strategy.P2P_POINT_TO_POINT
-        client.startAdvertising(name, SERVICE_ID, lifecycle, AdvertisingOptions.Builder().setStrategy(strategy).build())
-            .addOnFailureListener { fail("Couldn't make this phone visible: ${it.message}") }
-        client.startDiscovery(SERVICE_ID, discovery, DiscoveryOptions.Builder().setStrategy(strategy).build())
-            .addOnFailureListener { fail("Couldn't look for the other phone: ${it.message}") }
+        session = Session(mode).also { it.look() }
     }
 
+    @Synchronized
     fun stop() {
-        runCatching {
-            client.stopAdvertising()
-            client.stopDiscovery()
-            client.stopAllEndpoints()
-        }
-        endpoint = null
-        pendingDigitsFor = null
+        session?.end()
+        session = null
         if (_state.value !is State.Done && _state.value !is State.Failed) _state.value = State.Idle
     }
 
     /** Both people said the four digits match: pairing goes ahead. */
     fun digitsMatch() {
-        val id = pendingDigitsFor ?: return
-        pendingDigitsFor = null
-        _state.value = State.Working("Connecting…")
-        client.acceptConnection(id, payloads).addOnFailureListener { fail("The other phone went away") }
+        session?.accept()
     }
 
     fun digitsDiffer() {
-        pendingDigitsFor?.let { client.rejectConnection(it) }
-        fail("The codes didn't match, so nothing was sent. Try again with the other phone close by.")
+        session?.refuse()
     }
 
-    // ------------------------------------------------------------ finding
-
-    private val discovery = object : EndpointDiscoveryCallback() {
-        override fun onEndpointFound(id: String, info: DiscoveredEndpointInfo) {
-            val (device, theirMode) = info.endpointName.split("|").let { it.getOrNull(0) to it.getOrNull(1) }
-            if (device == null || !fits(device, theirMode)) return
-            // One asks, the other answers: the lower name asks.
-            if (pairing.device < device) {
-                client.requestConnection(listOf(pairing.device, mode.name, displayName).joinToString("|"), id, lifecycle)
-                    .addOnFailureListener { error ->
-                        val code = (error as? com.google.android.gms.common.api.ApiException)?.statusCode
-                        if (code != ConnectionsStatusCodes.STATUS_ALREADY_CONNECTED_TO_ENDPOINT) fail("Couldn't connect: ${error.message}")
-                    }
-            }
-        }
-
-        override fun onEndpointLost(id: String) = Unit
+    private val keys = object : SyncConversation.Keys {
+        override val pairedDevice: String? get() = pairing.paired?.device
+        override fun newSecret() = pairing.newSecret()
+        override fun pair(device: String, name: String, secret: String) = pairing.pair(device, name, secret)
+        override fun proof(words: String) = pairing.proof(words)
     }
 
-    /** Whether the phone found is the one to talk to. */
-    private fun fits(device: String, theirMode: String?): Boolean = when (mode) {
-        Mode.SYNC -> theirMode == Mode.SYNC.name && pairing.paired?.device == device
-        Mode.PAIR_HOST -> theirMode == Mode.PAIR_JOIN.name
-        Mode.PAIR_JOIN -> theirMode == Mode.PAIR_HOST.name
+    private val pictures = object : SyncConversation.Pictures {
+        override fun have(name: String) = placeFor(name)?.isFile == true
+        override fun filesFor(name: String): List<File> = receipts.filesFor(name)
+
+        /** Only a plain file name, into the receipts folder. */
+        override fun placeFor(name: String): File? =
+            name.takeIf { PLAIN_NAME.matches(it) && ".." !in it }?.let(receipts::fileFor)?.takeIf(receipts::isReceiptFile)
     }
 
-    private val lifecycle = object : ConnectionLifecycleCallback() {
-        override fun onConnectionInitiated(id: String, info: ConnectionInfo) {
-            val parts = info.endpointName.split("|")
-            if (!fits(parts.getOrNull(0).orEmpty(), parts.getOrNull(1))) {
-                client.rejectConnection(id)
-                return
-            }
-            if (mode == Mode.SYNC) {
-                // The secret proves it: see HELLO.
-                client.acceptConnection(id, payloads)
-            } else {
-                pendingDigitsFor = id
-                _state.value = State.Confirm(info.authenticationDigits, parts.getOrNull(2) ?: "the other phone")
-            }
+    /** One try at finding the other phone and talking to it. */
+    private inner class Session(private val mode: Mode) {
+        private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        private val inbox = Channel<InputStream>(Channel.UNLIMITED)
+
+        /** Messages on their way, by Nearby's number for them, to know when each has gone. */
+        private val going = ConcurrentHashMap<Long, CompletableDeferred<Boolean>>()
+
+        /** The phone being connected to, or connected. */
+        @Volatile private var endpoint: String? = null
+        @Volatile private var connected = false
+        @Volatile private var askingDigits = false
+
+        /** Nearby's token for this link, the same on both phones. */
+        @Volatile private var link = ""
+
+        /** When something last came or went. */
+        @Volatile private var lastHeard = SystemClock.elapsedRealtime()
+
+        /** Busy here, so a silence isn't the other phone's doing. */
+        @Volatile private var busyHere = false
+        @Volatile private var ended = false
+
+        private val current: Boolean get() = session === this && !ended
+
+        private fun say(state: State) {
+            if (current) _state.value = state
         }
 
-        override fun onConnectionResult(id: String, result: ConnectionResolution) {
-            if (result.status.statusCode != ConnectionsStatusCodes.STATUS_OK) {
-                if (_state.value !is State.Failed) fail("The other phone didn't connect.")
-                return
-            }
-            endpoint = id
-            client.stopAdvertising()
-            client.stopDiscovery()
-            _state.value = State.Working("Connected")
-            scope.launch { begin() }
+        fun look() {
+            val name = listOf(pairing.device, mode.name, displayName).joinToString("|")
+            val strategy = Strategy.P2P_POINT_TO_POINT
+            client.startAdvertising(name, SERVICE_ID, lifecycle, AdvertisingOptions.Builder().setStrategy(strategy).build())
+                .addOnFailureListener { fail("Couldn't make this phone visible. Check Bluetooth and Wi-Fi are on.") }
+            client.startDiscovery(SERVICE_ID, discovery, DiscoveryOptions.Builder().setStrategy(strategy).build())
+                .addOnFailureListener { fail("Couldn't look for the other phone. Check Bluetooth and Wi-Fi are on.") }
+            scope.launch { watch() }
         }
 
-        override fun onDisconnected(id: String) {
-            if (_state.value !is State.Done && _state.value !is State.Failed) fail("The other phone went away before it finished.")
-        }
-    }
-
-    // ------------------------------------------------------------ talking
-
-    private suspend fun begin() = when (mode) {
-        Mode.SYNC -> {
-            myChallenge = pairing.challenge()
-            send(HELLO, JSONObject().put("device", pairing.device).put("challenge", myChallenge))
-        }
-        Mode.PAIR_JOIN -> send(JOIN, JSONObject().put("device", pairing.device).put("name", displayName))
-        Mode.PAIR_HOST -> Unit // waits for JOIN
-    }
-
-    private val payloads = object : PayloadCallback() {
-        override fun onPayloadReceived(id: String, payload: Payload) {
-            val stream = payload.asStream()?.asInputStream() ?: payload.asBytes()?.let(::ByteArrayInputStream) ?: return
-            scope.launch {
-                // One message at a time, in the order they came.
-                inbox.withLock {
-                    runCatching { receive(stream) }.onFailure { fail("Something went wrong: ${it.message}") }
+        /** Gives up on a phone that isn't there, or has stopped answering. */
+        private suspend fun watch() {
+            while (current) {
+                delay(1_000)
+                val quiet = SystemClock.elapsedRealtime() - lastHeard
+                when {
+                    askingDigits || busyHere -> lastHeard = SystemClock.elapsedRealtime()
+                    !connected && quiet > LOOKING_MILLIS ->
+                        fail("Couldn't find the other phone. Open Two phones on it, tap the same button at the same time, and check Bluetooth and Wi-Fi are on for both.")
+                    connected && quiet > SILENT_MILLIS -> fail("The other phone stopped answering. Try again with the two close together.")
                 }
             }
         }
 
-        override fun onPayloadTransferUpdate(id: String, update: PayloadTransferUpdate) {
-            if (update.status == PayloadTransferUpdate.Status.FAILURE) fail("The connection dropped part-way.")
+        fun end() {
+            if (ended) return
+            ended = true
+            going.values.forEach { it.complete(false) }
+            runCatching {
+                client.stopAdvertising()
+                client.stopDiscovery()
+                client.stopAllEndpoints()
+            }
+            scope.cancel()
         }
-    }
 
-    private suspend fun receive(stream: InputStream) {
-        val input = DataInputStream(stream)
-        val type = input.readUTF()
-        val header = JSONObject(input.readUTF())
-        when (type) {
-            HELLO -> {
-                if (header.optString("device") != pairing.paired?.device) return fail("That isn't the paired phone.")
-                val answer = pairing.proof(header.optString("challenge")) ?: return fail("This phone isn't paired.")
-                send(PROOF, JSONObject().put("answer", answer))
+        private fun fail(reason: String) {
+            if (!current || _state.value is State.Done) return
+            _state.value = State.Failed(reason)
+            end()
+        }
+
+        // -------------------------------------------------------- finding
+
+        private val discovery = object : EndpointDiscoveryCallback() {
+            override fun onEndpointFound(id: String, info: DiscoveredEndpointInfo) {
+                val (device, theirMode) = info.endpointName.split("|").let { it.getOrNull(0) to it.getOrNull(1) }
+                if (!current || endpoint != null || device == null || !fits(device, theirMode)) return
+                // One asks, the other answers: the lower name asks.
+                if (pairing.device < device) scope.launch { ask(id) }
             }
-            PROOF -> {
-                val challenge = myChallenge ?: return
-                if (!pairing.proves(challenge, header.optString("answer"))) return fail("The other phone couldn't prove it's the paired one, so nothing was sent.")
-                verified = true
-                _state.value = State.Working("Sending this phone's changes…")
-                sendSnapshot()
-                theirSnapshot?.let { mergeTheirs(it) }
+
+            override fun onEndpointLost(id: String) = Unit
+        }
+
+        /** Asks to connect, a few times: the first try often fails while both phones are still looking. */
+        private suspend fun ask(id: String) {
+            val name = listOf(pairing.device, mode.name, displayName).joinToString("|")
+            repeat(ASK_TIMES) { time ->
+                if (!current || endpoint != null) return
+                val asked = CompletableDeferred<Exception?>()
+                client.requestConnection(name, id, lifecycle)
+                    .addOnSuccessListener { asked.complete(null) }
+                    .addOnFailureListener { asked.complete(it) }
+                val error = asked.await() ?: return
+                if ((error as? ApiException)?.statusCode == ConnectionsStatusCodes.STATUS_ALREADY_CONNECTED_TO_ENDPOINT) return
+                delay(1_000L + 700L * time)
             }
-            JOIN -> {
-                if (mode != Mode.PAIR_HOST) return
-                val secret = secretForPairing ?: return
-                pairing.pair(header.optString("device"), header.optString("name"), secret)
-                verified = true
-                send(PAIR, JSONObject().put("device", pairing.device).put("name", displayName).put("secret", secret))
-                _state.value = State.Working("Sending the household…")
-                sendSnapshot()
-            }
-            PAIR -> {
-                if (mode != Mode.PAIR_JOIN) return
-                pairing.pair(header.optString("device"), header.optString("name"), header.optString("secret"))
-                verified = true
-                // The household may have come in first.
-                theirSnapshot?.let { mergeTheirs(it) }
-            }
-            SNAPSHOT -> {
-                val theirs = JSONObject(GZIPInputStream(input).bufferedReader().readText())
-                if (!verified) {
-                    theirSnapshot = theirs
+            if (endpoint == null) fail("Found the other phone but couldn't connect to it. Turn Bluetooth off and on on both, then try again.")
+        }
+
+        /** Whether the phone found is the one to talk to. */
+        private fun fits(device: String, theirMode: String?): Boolean = device != pairing.device && when (mode) {
+            Mode.SYNC -> theirMode == Mode.SYNC.name && pairing.paired?.device == device
+            Mode.PAIR_HOST -> theirMode == Mode.PAIR_JOIN.name
+            Mode.PAIR_JOIN -> theirMode == Mode.PAIR_HOST.name
+        }
+
+        private val lifecycle = object : ConnectionLifecycleCallback() {
+            override fun onConnectionInitiated(id: String, info: ConnectionInfo) {
+                val parts = info.endpointName.split("|")
+                // One phone at a time, and only the one looked for.
+                if (!current || endpoint != null || !fits(parts.getOrNull(0).orEmpty(), parts.getOrNull(1))) {
+                    client.rejectConnection(id)
                     return
                 }
-                mergeTheirs(theirs)
+                endpoint = id
+                link = info.rawAuthenticationToken.joinToString("") { "%02x".format(it) }
+                lastHeard = SystemClock.elapsedRealtime()
+                if (mode == Mode.SYNC) {
+                    // The secret proves it, once connected.
+                    client.acceptConnection(id, payloads)
+                } else {
+                    askingDigits = true
+                    say(State.Confirm(info.authenticationDigits, parts.getOrNull(2) ?: "the other phone"))
+                }
             }
-            WANT -> {
-                val names = header.optJSONArray("names") ?: JSONArray()
-                _state.value = State.Working("Sending receipt pictures…")
-                for (i in 0 until names.length()) {
-                    val name = names.optString(i)
-                    for (file in receipts.filesFor(name)) {
-                        if (file.isFile && receipts.isReceiptFile(file)) {
-                            send(FILE, JSONObject().put("name", file.name), file.readBytes())
-                        }
+
+            override fun onConnectionResult(id: String, result: ConnectionResolution) {
+                if (!current || id != endpoint) return
+                askingDigits = false
+                if (result.status.statusCode != ConnectionsStatusCodes.STATUS_OK) {
+                    fail(
+                        if (result.status.statusCode == ConnectionsStatusCodes.STATUS_CONNECTION_REJECTED) {
+                            "The other phone said no, so nothing was sent."
+                        } else {
+                            "The two phones couldn't connect. Try again with them close together."
+                        },
+                    )
+                    return
+                }
+                connected = true
+                lastHeard = SystemClock.elapsedRealtime()
+                client.stopAdvertising()
+                client.stopDiscovery()
+                say(State.Working("Connected"))
+                scope.launch { talk(id) }
+            }
+
+            override fun onDisconnected(id: String) {
+                if (id == endpoint) fail("The other phone went away before it finished. Try again: anything already in isn't added twice.")
+            }
+        }
+
+        fun accept() {
+            val id = endpoint ?: return
+            if (!current || !askingDigits) return
+            askingDigits = false
+            lastHeard = SystemClock.elapsedRealtime()
+            say(State.Working("Waiting for the other phone to say yes…"))
+            client.acceptConnection(id, payloads).addOnFailureListener { fail("The other phone went away.") }
+        }
+
+        fun refuse() {
+            endpoint?.let { client.rejectConnection(it) }
+            fail("The codes didn't match, so nothing was sent. Try again with the other phone close by.")
+        }
+
+        // -------------------------------------------------------- talking
+
+        private val payloads = object : PayloadCallback() {
+            override fun onPayloadReceived(id: String, payload: Payload) {
+                if (!current || id != endpoint) return
+                lastHeard = SystemClock.elapsedRealtime()
+                payload.asStream()?.asInputStream()?.let { inbox.trySend(it) }
+            }
+
+            override fun onPayloadTransferUpdate(id: String, update: PayloadTransferUpdate) {
+                if (!current || id != endpoint) return
+                lastHeard = SystemClock.elapsedRealtime()
+                when (update.status) {
+                    PayloadTransferUpdate.Status.SUCCESS -> going.remove(update.payloadId)?.complete(true)
+                    PayloadTransferUpdate.Status.FAILURE, PayloadTransferUpdate.Status.CANCELED -> {
+                        going.remove(update.payloadId)?.complete(false)
+                        fail("The connection dropped part-way. Try again: anything already in isn't added twice.")
                     }
                 }
-                send(SENT_ALL, JSONObject())
-                sentAll = true
-                // Giving the household away, there's nothing to fetch back.
-                if (mode == Mode.PAIR_HOST) gotAll = true
-                finishIfDone()
-            }
-            FILE -> {
-                val name = header.optString("name")
-                // Only a plain file name, into the receipts folder.
-                if (name.isBlank() || name.contains('/') || name.contains("..")) return
-                val file = receipts.fileFor(name)
-                if (!receipts.isReceiptFile(file)) return
-                file.outputStream().use { input.copyTo(it) }
-            }
-            SENT_ALL -> {
-                gotAll = true
-                finishIfDone()
             }
         }
-    }
 
-    private suspend fun sendSnapshot() {
-        val json = household.snapshot(pairing.device).toString()
-        val packed = ByteArrayOutputStream().also { out -> GZIPOutputStream(out).use { it.write(json.toByteArray()) } }.toByteArray()
-        send(SNAPSHOT, JSONObject(), packed)
-    }
-
-    private suspend fun mergeTheirs(theirs: JSONObject) {
-        theirSnapshot = null
-        _state.value = State.Working("Putting in the other phone's changes…")
-        outcome = when (mode) {
-            Mode.PAIR_JOIN -> when (val adopted = household.adopt(theirs, pairing.device)) {
-                is AppResult.Success -> adopted.data
-                is AppResult.Failure -> return fail(adopted.message)
+        private suspend fun talk(id: String) {
+            val conversation = SyncConversation(
+                mode = mode,
+                me = SyncConversation.Me(pairing.device, displayName, AppDatabase.DATABASE_VERSION),
+                keys = keys,
+                household = household,
+                pictures = pictures,
+                link = link,
+                now = System::currentTimeMillis,
+                working = { say(State.Working(it)) },
+            )
+            conversation.begin()
+            scope.launch { deliver(id, conversation) }
+            try {
+                for (stream in inbox) {
+                    busyHere = true
+                    try {
+                        stream.use { conversation.receive(it) }
+                    } finally {
+                        busyHere = false
+                        lastHeard = SystemClock.elapsedRealtime()
+                    }
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (stopped: SyncConversation.Stopped) {
+                // Let the other phone hear it from its own checks before the link goes.
+                delay(PARTING_MILLIS)
+                fail(stopped.message.orEmpty())
+            } catch (error: Exception) {
+                fail("Something went wrong, so it stopped: ${error.message ?: error.javaClass.simpleName}")
             }
-            else -> household.merge(theirs, pairing.device)
         }
-        // Pictures their receipts name that aren't on this phone yet.
-        val missing = outcome?.receiptFilesNamed.orEmpty().filterNot { receipts.fileFor(it).isFile }
-        send(WANT, JSONObject().put("names", JSONArray(missing)))
-        // The host gives, the joiner takes: nothing to send back.
-        if (mode == Mode.PAIR_JOIN) sentAll = true
-        _state.value = State.Working(if (missing.isEmpty()) "Finishing…" else "Fetching ${missing.size} receipt pictures…")
-        finishIfDone()
-    }
 
-    private fun finishIfDone() {
-        if (!sentAll || !gotAll) return
-        pairing.synced(System.currentTimeMillis())
-        val done = outcome
-        _state.value = State.Done(
-            when {
-                mode == Mode.PAIR_HOST -> "Paired. The other phone now has this household."
-                mode == Mode.PAIR_JOIN -> "Paired. This phone now has the household."
-                done == null -> "Synced."
-                done.added + done.updated + done.deleted == 0 -> "Synced. Nothing had changed."
-                else -> "Synced: ${done.added} added, ${done.updated} changed and ${done.deleted} deleted here."
-            },
-        )
-        scope.launch { kotlinx.coroutines.delay(1_000); runCatching { client.stopAllEndpoints() } }
-    }
-
-    private fun send(type: String, header: JSONObject, body: ByteArray = ByteArray(0)) {
-        val id = endpoint ?: return
-        val bytes = ByteArrayOutputStream().also { out ->
-            DataOutputStream(out).apply {
-                writeUTF(type)
-                writeUTF(header.toString())
-                write(body)
-                flush()
+        /** Sends what the conversation has to say, each message gone before the next. */
+        private suspend fun deliver(id: String, conversation: SyncConversation) {
+            for (message in conversation.outbox) {
+                val payload = Payload.fromStream(message.open())
+                val gone = CompletableDeferred<Boolean>().also { going[payload.id] = it }
+                client.sendPayload(id, payload).addOnFailureListener { fail("Couldn't send to the other phone. Try again with the two close together.") }
+                if (!gone.await()) return
+                if (message.last) {
+                    finish(conversation)
+                    return
+                }
             }
-        }.toByteArray()
-        client.sendPayload(id, Payload.fromStream(ByteArrayInputStream(bytes)))
-            .addOnFailureListener { fail("Couldn't send to the other phone: ${it.message}") }
-    }
+        }
 
-    private fun fail(reason: String) {
-        _state.value = State.Failed(reason)
-        runCatching {
-            client.stopAdvertising()
-            client.stopDiscovery()
-            client.stopAllEndpoints()
+        private suspend fun finish(conversation: SyncConversation) {
+            pairing.synced(System.currentTimeMillis())
+            val outcome = conversation.outcome
+            say(
+                State.Done(
+                    when {
+                        mode == Mode.PAIR_HOST -> "Paired. The other phone now has this household."
+                        mode == Mode.PAIR_JOIN -> "Paired. This phone now has the household."
+                        outcome == null || outcome.added + outcome.updated + outcome.deleted == 0 -> "Synced. Nothing had changed on the other phone."
+                        else -> "Synced: ${outcome.added} added, ${outcome.updated} changed and ${outcome.deleted} deleted here."
+                    },
+                ),
+            )
+            // The other phone may still be putting things in: the link stays until it says it's done.
+            withTimeoutOrNull(SILENT_MILLIS) { while (!conversation.otherFinished) delay(250) }
+            delay(PARTING_MILLIS)
+            end()
         }
     }
 
     private companion object {
         const val SERVICE_ID = "com.rhys.financetracker.sync"
-        const val HELLO = "hello"
-        const val PROOF = "proof"
-        const val JOIN = "join"
-        const val PAIR = "pair"
-        const val SNAPSHOT = "snapshot"
-        const val WANT = "want"
-        const val FILE = "file"
-        const val SENT_ALL = "sent-all"
+        const val LOOKING_MILLIS = 2 * 60_000L
+        const val SILENT_MILLIS = 3 * 60_000L
+        const val PARTING_MILLIS = 3_000L
+        const val ASK_TIMES = 5
+        val PLAIN_NAME = Regex("[A-Za-z0-9][A-Za-z0-9._ -]{0,200}")
     }
 }

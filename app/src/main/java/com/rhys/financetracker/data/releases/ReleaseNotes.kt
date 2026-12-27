@@ -22,7 +22,7 @@ object ReleaseNotes {
     /** Every release, newest first. */
     val ALL: List<Release> = listOf(
         Release(
-            "2.17.0", LocalDate.of(2026, 12, 27), "Double check",
+            "2.17.0", LocalDate.of(2026, 12, 27), "Double check, and safer syncing",
             listOf(
                 "Each person's page has a Double check everything button, under Statements. It goes over all that's been uploaded for them and says what's missing, what's in twice, and what doesn't add up.",
                 "Where two statements print a balance, it checks every payment between them against the bank's own figures. When they agree, that stretch is proved: nothing missing, nothing twice. When they don't, it says how much is out and between which dates.",
@@ -31,6 +31,11 @@ object ReleaseNotes {
                 "When your bank's alert doesn't name the shop and Google Wallet's does, the payment takes the shop's name and category. Before, whichever came second was ignored.",
                 "Filing one shop no longer files another whose name starts the same: Tesco Mobile isn't Tesco, and Uber Eats isn't Uber.",
                 "Nothing changes until you say. An extra copy is put away, not deleted, with its category, receipt and breakdown moved to the one that's kept, and Undo puts it back. Say Both are real or It's right and it isn't pointed out again.",
+                "Two phones: put 2.17 on both before you sync again. A sync now goes in whole or not at all, and says when it can't. Before, a name used for two things on the two phones could make it say Synced with nothing changed.",
+                "What one phone keeps up by itself (when a bill is next due, a balance from the bank, its own sorting) no longer undoes what you changed on the other. A category you chose, a breakdown, a receipt and a statement's own figures aren't lost to a later edit on the other phone.",
+                "A payment alerted on one phone and on the other's statement is one payment, and two people's payments in the same minute stay two. An account deleted on one phone but used since on the other stays.",
+                "A phone has to prove it's the paired one before anything at all is sent. Restoring a backup, undoing one or clearing all data stops the phones syncing until you pair them again, so two different sets of records can't mix.",
+                "Syncing tries harder to connect, keeps the screen on, can be stopped, and says what to do when the other phone isn't found.",
             ),
         ),
         Release(

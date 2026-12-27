@@ -51,6 +51,7 @@ class SettingsViewModel @Inject constructor(
     private val widgetDao: DashboardWidgetDao,
     private val receiptRepository: com.rhys.financetracker.data.receipts.ReceiptRepository,
     private val claudeChat: com.rhys.financetracker.data.claude.ClaudeChat,
+    private val syncPairing: com.rhys.financetracker.data.sync.SyncPairing,
     accountDao: com.rhys.financetracker.data.local.dao.AccountDao,
 ) : ViewModel() {
 
@@ -181,7 +182,7 @@ class SettingsViewModel @Inject constructor(
         pendingRestoreUri.value = null
         busy {
             val said = when (val result = backupManager.restore(uri)) {
-                is AppResult.Success -> result.data.describe() + " What was here before is kept — \"Undo the restore\" puts it back."
+                is AppResult.Success -> result.data.describe() + " What was here before is kept — \"Undo the restore\" puts it back." + unpair()
                 is AppResult.Failure -> result.message
             }
             canUndoRestore.value = backupManager.canUndoRestore()
@@ -192,11 +193,22 @@ class SettingsViewModel @Inject constructor(
     /** Puts back what the app held before the last restore. */
     fun undoRestore() = busy {
         val said = when (val result = backupManager.undoRestore()) {
-            is AppResult.Success -> "Put back as it was before the restore"
+            is AppResult.Success -> "Put back as it was before the restore." + unpair()
             is AppResult.Failure -> result.message
         }
         canUndoRestore.value = backupManager.canUndoRestore()
         said
+    }
+
+    /**
+     * This phone's household was swapped for another: it's no longer the one
+     * the other phone has. Synced, the two would be mixed into one, and an
+     * emptied phone's fresh categories would replace the other's.
+     */
+    private fun unpair(): String {
+        if (syncPairing.paired == null) return ""
+        syncPairing.forget()
+        return " This phone no longer syncs with the other one: pair them again in Two phones."
     }
 
     fun cancelRestore() {
@@ -261,7 +273,7 @@ class SettingsViewModel @Inject constructor(
             backupManager.forgetUndoCopy()
             canUndoRestore.value = false
             claudeChat.newChat()
-            "All data cleared"
+            "All data cleared." + unpair()
         }
     }
 

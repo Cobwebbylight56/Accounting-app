@@ -28,6 +28,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -78,9 +79,11 @@ private fun syncPermissions(): Array<String> = when {
     )
     Build.VERSION.SDK_INT >= 31 -> arrayOf(
         Manifest.permission.BLUETOOTH_ADVERTISE, Manifest.permission.BLUETOOTH_CONNECT,
-        Manifest.permission.BLUETOOTH_SCAN, Manifest.permission.ACCESS_FINE_LOCATION,
+        Manifest.permission.BLUETOOTH_SCAN,
+        // Android 12 ignores a request for precise location on its own.
+        Manifest.permission.ACCESS_COARSE_LOCATION, Manifest.permission.ACCESS_FINE_LOCATION,
     )
-    else -> arrayOf(Manifest.permission.ACCESS_FINE_LOCATION)
+    else -> arrayOf(Manifest.permission.ACCESS_COARSE_LOCATION, Manifest.permission.ACCESS_FINE_LOCATION)
 }
 
 /**
@@ -123,9 +126,6 @@ fun TwoPhonesScreen(
         }
     }
 
-    // Leaving the page stops looking for the other phone.
-    DisposableEffect(Unit) { onDispose { viewModel.stop() } }
-
     SettingsSubScreen(title = "Two phones", onBack = onBack, snackbarHostState = snackbarHostState) {
         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
             Text(
@@ -137,7 +137,7 @@ fun TwoPhonesScreen(
 
             when (val now = state) {
                 PhoneSync.State.Looking -> Busy("Looking for the other phone… Open Two phones on it and tap the same button.") { viewModel.stop() }
-                is PhoneSync.State.Working -> Busy(now.what, onCancel = null)
+                is PhoneSync.State.Working -> Busy(now.what) { viewModel.stop() }
                 is PhoneSync.State.Done -> Note(now.summary, ok = true)
                 is PhoneSync.State.Failed -> Note(now.reason, ok = false)
                 else -> Unit
@@ -145,6 +145,12 @@ fun TwoPhonesScreen(
             permissionNote?.let { Note(it, ok = false) }
 
             val busy = state == PhoneSync.State.Looking || state is PhoneSync.State.Working || state is PhoneSync.State.Confirm
+            // A phone that goes to sleep part-way drops the link.
+            val view = LocalView.current
+            DisposableEffect(busy) {
+                view.keepScreenOn = busy
+                onDispose { view.keepScreenOn = false }
+            }
             if (paired != null) {
                 Card(modifier = Modifier.fillMaxWidth()) {
                     Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -158,7 +164,7 @@ fun TwoPhonesScreen(
                             Text("Sync now")
                         }
                         Text(
-                            text = "Each phone sends what's changed since. If you both changed the same payment, the later change is kept.",
+                            text = "Each phone gets what the other added, changed or deleted. If you both changed the same payment, the later change is kept.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -204,7 +210,7 @@ fun TwoPhonesScreen(
             text = {
                 Text(
                     "This phone takes the other phone's household: its people, accounts, payments, budget and receipts. " +
-                        "What's on this phone now is replaced. A copy is kept first, and Backup and restore can put it back for a week.",
+                        "What's on this phone now is replaced. A copy is kept first, and Backup and restore can put it back for a week — that also stops the two phones syncing.",
                 )
             },
             confirmButton = {

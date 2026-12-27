@@ -746,8 +746,13 @@ interface TransactionDao {
     )
     suspend fun existsForRuleOnDate(ruleId: Long, date: LocalDate): Boolean
 
-    /** Whether a row with this uid is held, put away or not. */
-    @Query("SELECT COUNT(*) FROM transactions WHERE uid = :uid")
+    /** Whether a row with this uid is held, put away or not, or was and has been deleted — here or on the other phone. */
+    @Query(
+        """
+        SELECT (SELECT COUNT(*) FROM transactions WHERE uid = :uid) +
+            (SELECT COUNT(*) FROM deleted_records WHERE uid = :uid)
+        """,
+    )
     suspend fun countWithUid(uid: String): Int
 
     /**

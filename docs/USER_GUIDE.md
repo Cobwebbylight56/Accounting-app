@@ -1129,16 +1129,26 @@ needs that to see the other phone, and doesn't read your location.
 
 **Syncing.** Whenever you're together, open Two phones on both and tap **Sync
 now**. Each phone gets what the other added, changed or deleted since. If you
-both changed the same payment, the later change is kept; something deleted on
-one phone and changed on the other after that comes back. A regular bill the
-app adds by itself on both phones is still one payment, and a person, category
-or statement line added on both while you were apart becomes one.
+both changed the same payment, the later change is kept — but never over the
+bank's own figures from a statement, or a category one of you chose. Something
+deleted on one phone and changed on the other after that comes back, and so
+does an account the other phone has used since.
+
+What you both have becomes one: a regular bill the app adds on both phones, a
+payment alerted on one that's on a statement on the other, or a person or
+category added on both. If you each used one name for two different
+categories, one of them becomes "Holiday (2)"; rename it as you like.
+
+Keep the page open until both phones say **Synced**. If it stops part-way,
+just sync again: nothing goes in twice. Both phones need the same version of
+the app, and their clocks right (Android's automatic time), because the later
+change is the one that's kept.
 
 What stays on each phone: the PIN and lock, the Ask Claude key, which banking
-apps' alerts are read, and how the app looks. A restore or **Clear all data**
-on one phone changes only that phone; the next sync fills it back in from the
-other. **Stop syncing with this phone** unpairs them and leaves both as they
-are.
+apps' alerts are read, and how the app looks. A restore, **Undo the restore**
+or **Clear all data** on one phone stops the two syncing, so one phone's old or
+empty records can't mix with the other's; pair them again to carry on. **Stop
+syncing with this phone** does the same and leaves both as they are.
 
 ### Live payments from your bank's alerts
 
@@ -1934,8 +1944,8 @@ Whatever is in your most recent backup is what you can recover. Turn automatic
 backups on.
 
 **Can two people use it on two phones?**
-Not at the same time — there is no sync. You can, however, back up on one phone
-and restore on the other to move everything across.
+Yes: **Settings → Two phones** pairs them, and **Sync now** brings each up to
+date whenever you're together. See *Two phones* above.
 
 **I have thousands of transactions. Will it slow down?**
 No. Searching, filtering and totalling are all done by the database rather than
