@@ -3,6 +3,7 @@ package com.rhys.financetracker.data.sync
 import com.rhys.financetracker.data.local.entity.AccountEntity
 import com.rhys.financetracker.data.local.entity.RecurringRuleEntity
 import com.rhys.financetracker.data.local.entity.TransactionEntity
+import com.rhys.financetracker.data.local.entity.TransactionSplitEntity
 import com.rhys.financetracker.domain.model.AccountType
 import com.rhys.financetracker.domain.model.Frequency
 import com.rhys.financetracker.domain.model.RecordSource
@@ -115,5 +116,47 @@ class MergeRulesTest {
         assertEquals("rule:r:1", MergeRules.settledUid("0a", "rule:r:1"))
         assertEquals("0a", MergeRules.settledUid("0b", "0a"))
         assertNull(MergeRules.renamed(listOf("a" to "x"))["a"])
+    }
+
+    @Test
+    fun `one bill set up on both phones is one payment a month, and a wage is the one the bank told of`() {
+        val here = pay("rule:r1:2026-12-03", "Netflix", rule = 5)
+        assertEquals(true, same(here, pay("rule:r2:2026-12-03", "Netflix", rule = 5)))
+        assertEquals("the month after", false, same(here, pay("rule:r2:2027-01-03", "Netflix", rule = 5)))
+
+        val usual = pay("rule:w:2026-12-25", "Wage", day = 25, rule = 7).copy(type = TransactionType.INCOME, amountMinor = 200_000)
+        val told = usual.copy(uid = "b", description = "ACME LTD", date = LocalDate.of(2026, 12, 23), amountMinor = 205_000, source = RecordSource.LIVE, importHash = "live:$bank:1:x")
+        assertEquals(true, same(usual, told))
+        assertEquals("not a bill's payment for another amount", false, same(usual.copy(type = TransactionType.EXPENSE), told.copy(type = TransactionType.EXPENSE)))
+        assertEquals("the bank's figure, whichever was touched last", 205_000L, MergeRules.blend(usual, told).amountMinor)
+        assertEquals(205_000L, MergeRules.blend(told, usual).amountMinor)
+    }
+
+    @Test
+    fun `what a deletion emptied is filled back in, and a line keeps its statement's mark`() {
+        val move = pay("a").copy(type = TransactionType.TRANSFER, changedAt = 9)
+        assertEquals(4L, MergeRules.blend(move, move.copy(transferAccountId = 4)).transferAccountId)
+        assertEquals("a category taken off later stays off", null, MergeRules.blend(pay("a").copy(changedAt = 9, categoryByUser = true), pay("a").copy(changedAt = 8, categoryId = 3)).categoryId)
+
+        val renamed = pay("a", "Coffee with Alex", source = RecordSource.STATEMENT, hash = MergeRules.ELSEWHERE + "h")
+        assertEquals("h", MergeRules.blend(renamed, alerted("b", bank, 1)).importHash)
+        assertEquals("remade", MergeRules.blend(renamed, pay("a", source = RecordSource.STATEMENT, hash = "remade")).importHash)
+        assertEquals("h", MergeRules.fresh(renamed).importHash)
+    }
+
+    @Test
+    fun `a breakdown follows an amount put right`() {
+        fun part(label: String, pence: Long) = TransactionSplitEntity(transactionId = 1, categoryId = null, amountMinor = pence, label = label)
+        val parts = listOf(part("Wine", 3_000), part(TransactionSplitEntity.REST, 7_000))
+        assertEquals(listOf(3_000L, 9_000L), MergeRules.addingUp(parts, 12_000).map { it.amountMinor })
+        assertEquals(parts, MergeRules.addingUp(parts, 10_000))
+        assertEquals("the wine alone is more", emptyList<TransactionSplitEntity>(), MergeRules.addingUp(parts, 2_000))
+    }
+
+    @Test
+    fun `categories inside each other are taken apart at one place`() {
+        assertEquals(setOf("a"), MergeRules.ringsBroken(mapOf("a" to "b", "b" to "a", "c" to "b", "d" to null)))
+        assertEquals(setOf("a", "x"), MergeRules.ringsBroken(mapOf("b" to "c", "c" to "a", "a" to "b", "x" to "y", "y" to "x")))
+        assertEquals(emptySet<String>(), MergeRules.ringsBroken(mapOf("a" to "b", "b" to "c", "c" to null)))
     }
 }

@@ -9,6 +9,8 @@ import com.rhys.financetracker.data.backup.BackupManager
 import com.rhys.financetracker.data.backup.BackupSerializer
 import com.rhys.financetracker.data.importer.TransactionFingerprint
 import com.rhys.financetracker.data.local.entity.AccountEntity
+import com.rhys.financetracker.data.local.entity.BudgetLineEntity
+import com.rhys.financetracker.data.local.entity.BudgetShareEntity
 import com.rhys.financetracker.data.local.entity.CategoryEntity
 import com.rhys.financetracker.data.local.entity.PersonEntity
 import com.rhys.financetracker.data.local.entity.ReceiptEntity
@@ -367,5 +369,63 @@ class HouseholdSyncTest {
         two.db.openHelper.writableDatabase.execSQL("DROP TRIGGER refuse")
         val id = two.db.pay(two.account(), "FUEL", 5_000, 6)
         assertTrue(two.db.transactionDao().getById(id)!!.changedAt > 0)
+    }
+
+    @Test
+    fun `a sync only one phone finished is finished by the next, deletions and all`() = runBlocking {
+        val (one, two) = paired("half")
+        suspend fun Phone.costa(source: RecordSource, hash: String) = db.transactionDao().insert(
+            TransactionEntity(
+                amountMinor = 450, type = TransactionType.EXPENSE, date = LocalDate.of(2026, 12, 10), description = "COSTA", accountId = account(),
+                source = source, importHash = hash,
+            ),
+        )
+        one.costa(RecordSource.LIVE, "live:co.uk.Nationwide.Mobile:1000:450:EXPENSE")
+        two.costa(RecordSource.STATEMENT, "abc")
+        // The link drops before the other phone has put anything in.
+        one.sync.merge(two.sync.snapshot(two.device), one.device)
+        assertEquals(listOf("COSTA", "TESCO"), one.payments())
+        Thread.sleep(5)
+        one.db.transactionDao().delete(one.payment("COSTA"))
+        together(one, two)
+        assertEquals("deleted under either name", listOf("TESCO"), two.payments())
+        together(one, two)
+        assertEquals(listOf("TESCO"), one.payments())
+    }
+
+    @Test
+    fun `a transfer keeps its other end when that account's deletion is overruled`() = runBlocking {
+        val (one, two) = paired("ends")
+        val savings = one.db.accountDao().insert(AccountEntity(name = "Savings", type = AccountType.SAVINGS, personId = null, colorHex = "#000000"))
+        one.db.transactionDao().insert(
+            TransactionEntity(
+                amountMinor = 20_000, type = TransactionType.TRANSFER, date = LocalDate.of(2026, 12, 2), description = "To savings",
+                accountId = one.account(), transferAccountId = savings,
+            ),
+        )
+        together(one, two)
+        two.db.accountDao().delete(two.db.accountDao().getAll().first { it.name == "Savings" })
+        Thread.sleep(5)
+        one.db.transactionDao().insert(
+            TransactionEntity(amountMinor = 100, type = TransactionType.INCOME, date = LocalDate.of(2026, 12, 6), description = "Interest", accountId = savings),
+        )
+        together(one, two)
+        for (phone in listOf(one, two)) {
+            assertEquals(phone.db.accountDao().getAll().first { it.name == "Savings" }.id, phone.payment("To savings").transferAccountId)
+        }
+    }
+
+    @Test
+    fun `deleting a person doesn't undo the budget the other phone changed`() = runBlocking {
+        val (one, two) = paired("budget")
+        val alex = one.db.personDao().insert(PersonEntity(name = "Alex", colorHex = "#000000"))
+        val line = one.db.budgetDao().insertLine(BudgetLineEntity(name = "Food", amountMinor = 40_000))
+        one.db.budgetDao().insertShares(listOf(BudgetShareEntity(line, alex, 20_000)))
+        together(one, two)
+        one.db.budgetDao().updateLine(one.db.budgetDao().getLines().single().copy(amountMinor = 55_000))
+        Thread.sleep(5)
+        two.db.personDao().delete(two.db.personDao().getAll().first { it.name == "Alex" })
+        together(one, two)
+        for (phone in listOf(one, two)) assertEquals(55_000L, phone.db.budgetDao().getLines().single().amountMinor)
     }
 }

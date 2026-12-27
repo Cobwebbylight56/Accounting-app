@@ -21,6 +21,7 @@ import com.rhys.financetracker.data.local.AppDatabase
 import com.rhys.financetracker.data.receipts.ReceiptRepository
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.io.File
+import java.io.FileNotFoundException
 import java.io.InputStream
 import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
@@ -95,7 +96,9 @@ class PhoneSync @Inject constructor(
     fun start(mode: Mode) {
         session?.end()
         _state.value = State.Looking
-        session = Session(mode).also { it.look() }
+        val next = Session(mode)
+        session = next
+        next.look()
     }
 
     @Synchronized
@@ -331,7 +334,15 @@ class PhoneSync @Inject constructor(
                 working = { say(State.Working(it)) },
             )
             conversation.begin()
-            scope.launch { deliver(id, conversation) }
+            scope.launch {
+                try {
+                    deliver(id, conversation)
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (error: Exception) {
+                    fail("Something went wrong, so it stopped: ${error.message ?: error.javaClass.simpleName}")
+                }
+            }
             try {
                 for (stream in inbox) {
                     busyHere = true
@@ -356,7 +367,13 @@ class PhoneSync @Inject constructor(
         /** Sends what the conversation has to say, each message gone before the next. */
         private suspend fun deliver(id: String, conversation: SyncConversation) {
             for (message in conversation.outbox) {
-                val payload = Payload.fromStream(message.open())
+                val stream = try {
+                    message.open()
+                } catch (gone: FileNotFoundException) {
+                    // A receipt deleted since the other phone asked for it.
+                    continue
+                }
+                val payload = Payload.fromStream(stream)
                 val gone = CompletableDeferred<Boolean>().also { going[payload.id] = it }
                 client.sendPayload(id, payload).addOnFailureListener { fail("Couldn't send to the other phone. Try again with the two close together.") }
                 if (!gone.await()) return
@@ -369,6 +386,7 @@ class PhoneSync @Inject constructor(
 
         private suspend fun finish(conversation: SyncConversation) {
             pairing.synced(System.currentTimeMillis())
+            if (mode == Mode.PAIR_JOIN) household.adoptionFinished()
             val outcome = conversation.outcome
             say(
                 State.Done(

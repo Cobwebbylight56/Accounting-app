@@ -43,4 +43,9 @@ data class TransactionSplitEntity(
     val label: String,
     /** Its place in the list, as on the receipt. */
     val position: Int = 0,
-)
+) {
+    companion object {
+        /** What the part of a split payment nobody named is called. */
+        const val REST = "Rest of the shop"
+    }
+}

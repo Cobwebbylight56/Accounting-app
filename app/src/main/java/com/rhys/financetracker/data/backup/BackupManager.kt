@@ -226,6 +226,7 @@ class BackupManager @Inject constructor(
             val json = readJson(uri)
             // What's there now, kept so the restore can be undone.
             safetyFile().writeText(buildBackupJson().toString(), Charsets.UTF_8)
+            unfinishedFile().delete()
             restoreJson(json)
         }
     }
@@ -233,13 +234,22 @@ class BackupManager @Inject constructor(
     /**
      * Replaces everything with [json], a backup made elsewhere — the other
      * phone's household, on the first sync. A copy of what was here is kept
-     * first, as for any restore, so "Undo the restore" can put it back.
+     * first, as for any restore, so "Undo the restore" can put it back. When
+     * pairing is tried again after stopping part-way, what's here is already
+     * the other phone's: the copy from the first try is the one to keep.
      */
     suspend fun replaceWith(json: JSONObject): AppResult<RestoreResult> = withContext(ioDispatcher) {
         runCatchingApp("Could not take the other phone's household") {
-            safetyFile().writeText(buildBackupJson().toString(), Charsets.UTF_8)
-            restoreJson(json)
+            if (!unfinishedFile().exists() || !canUndoRestore()) {
+                safetyFile().writeText(buildBackupJson().toString(), Charsets.UTF_8)
+            }
+            restoreJson(json).also { unfinishedFile().createNewFile() }
         }
+    }
+
+    /** The household taken by [replaceWith] is all in, and both phones know it. */
+    fun replacementFinished() {
+        unfinishedFile().delete()
     }
 
     /**
@@ -260,6 +270,7 @@ class BackupManager @Inject constructor(
     /** Deletes the copy from before the last restore — part of "delete everything". */
     fun forgetUndoCopy() {
         safetyFile().delete()
+        unfinishedFile().delete()
     }
 
     /** Puts back what the app held before the last restore. */
@@ -268,10 +279,12 @@ class BackupManager @Inject constructor(
             val file = safetyFile()
             if (!file.exists()) error("There's nothing to put back")
             val result = restoreJson(JSONObject(file.readText(Charsets.UTF_8)))
-            file.delete()
+            forgetUndoCopy()
             result
         }
     }
+
+    private fun unfinishedFile() = java.io.File(context.filesDir, "pairing-unfinished")
 
     private fun safetyFile() = java.io.File(context.filesDir, "before-restore.json")
 

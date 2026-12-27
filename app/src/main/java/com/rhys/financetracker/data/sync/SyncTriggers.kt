@@ -31,6 +31,9 @@ object SyncTriggers {
     const val BREAKDOWN = "breakdown:"
     const val RECEIPT = "receipt:"
 
+    /** And a uid given up when two phones' records turned out to be one: `table_name` is the uid it goes by now. */
+    const val WAS = "was:"
+
     /** A column naming a row in [parent]; with [cascade], the row goes when that one does. */
     data class Parent(val column: String, val table: String, val cascade: Boolean)
 
@@ -123,7 +126,11 @@ object SyncTriggers {
             trigger(
                 "sync_${table}_delete", "AFTER DELETE ON `$table`",
                 "INSERT OR REPLACE INTO `deleted_records` (`uid`, `table_name`, `deleted_at`) " +
-                    "VALUES (OLD.`uid`, '$table', MAX($NOW, OLD.`changed_at`)); ",
+                    "VALUES (OLD.`uid`, '$table', MAX($NOW, OLD.`changed_at`)); " +
+                    // And by the name the other phone may still know it by.
+                    "INSERT OR REPLACE INTO `deleted_records` (`uid`, `table_name`, `deleted_at`) " +
+                    "SELECT substr(`uid`, ${WAS.length + 1}), '$table', MAX($NOW, OLD.`changed_at`) FROM `deleted_records` " +
+                    "WHERE `table_name` = OLD.`uid` AND `uid` LIKE '$WAS%'; ",
                 // Gone because its account was: the account's deletion says it all.
                 only = parents.filter { it.cascade }.joinToString(" AND ") { exists(it) }.ifEmpty { null },
             )
@@ -148,7 +155,11 @@ object SyncTriggers {
                 "sync_${part}_update", "AFTER UPDATE ON `$part`", stamp("NEW"),
                 only = changed(part, columnsOf(part), parents),
             )
-            trigger("sync_${part}_delete", "AFTER DELETE ON `$part`", stamp("OLD") + removed)
+            trigger(
+                "sync_${part}_delete", "AFTER DELETE ON `$part`", stamp("OLD") + removed,
+                // A share that went because the person did isn't a change to the budget.
+                only = parents.filter { it.cascade }.joinToString(" AND ") { exists(it) }.ifEmpty { null },
+            )
         }
         // What a receipt's items are filed under, remembered by their words.
         trigger(

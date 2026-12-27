@@ -134,6 +134,9 @@ class HouseholdSync @Inject constructor(
         private lateinit var deletedHere: Map<String, Long>
         private lateinit var deletedThere: Map<String, Long>
 
+        /** Uids given up when two records turned out to be one → the uid that one goes by, from both phones. */
+        private val nowCalled = mutableMapOf<String, String>()
+
         // Their row ids → ours, table by table.
         private val people = mutableMapOf<Long, Long>()
         private val accounts = mutableMapOf<Long, Long>()
@@ -142,9 +145,6 @@ class HouseholdSync @Inject constructor(
         private val rules = mutableMapOf<Long, Long>()
         private val transactions = mutableMapOf<Long, Long>()
         private val lines = mutableMapOf<Long, Long>()
-
-        /** Their payments whose version stands here, by their id: new here, or changed later there. */
-        private val theirPaymentsStand = mutableSetOf<Long>()
 
         private fun <T> read(key: String, parse: (JSONObject) -> T): List<T> =
             serializer.readArray(theirs.optJSONArray(key), parse)
@@ -155,7 +155,16 @@ class HouseholdSync @Inject constructor(
 
         suspend fun run(): Outcome {
             val db = database
-            deletedHere = db.syncDao().deletions().associate { it.uid to it.deletedAt }
+            val here = db.syncDao().deletions()
+            here.forEach { if (it.uid.startsWith(SyncTriggers.WAS)) nowCalled[it.uid.removePrefix(SyncTriggers.WAS)] = it.tableName }
+            theirs.optJSONArray(KEY_DELETIONS)?.let { list ->
+                for (i in 0 until list.length()) {
+                    val d = list.optJSONObject(i) ?: continue
+                    val uid = d.optString("uid")
+                    if (uid.startsWith(SyncTriggers.WAS)) nowCalled[uid.removePrefix(SyncTriggers.WAS)] = d.optString("table")
+                }
+            }
+            deletedHere = byEitherName(here.associate { it.uid to it.deletedAt })
             val theirPayments = read(BackupFormat.KEY_TRANSACTIONS, serializer::transactionFromJson)
             val theirAccounts = read(BackupFormat.KEY_ACCOUNTS, serializer::accountFromJson)
             // Deleted here, but the other phone has used it since: it stays.
@@ -199,8 +208,10 @@ class HouseholdSync @Inject constructor(
                 local = db.categoryDao().getAll(), ids = categories,
                 place = { it.copy(parentId = it.parentId?.let(categories::get)) },
                 bucket = { it.name.lowercase() to it.kind },
+                blend = { winner, loser -> MergeRules.blend(winner, loser) },
                 named = Named({ it.name }, { it.kind }, { row, name -> row.copy(name = name) }),
             )
+            breakRings()
             table(
                 Rows<SavingsGoalEntity>(
                     "savings_goals", { it.id }, { it.uid }, { it.changedAt }, { row, id, uid -> row.copy(id = id, uid = uid) },
@@ -210,6 +221,7 @@ class HouseholdSync @Inject constructor(
                 local = db.savingsGoalDao().getAll(), ids = goals,
                 place = { it.copy(accountId = it.accountId?.let(accounts::get), personId = it.personId?.let(people::get)) },
                 bucket = { it.name.lowercase() to it.personId },
+                blend = { winner, loser -> MergeRules.blend(winner, loser) },
             )
             table(
                 Rows<RecurringRuleEntity>(
@@ -264,8 +276,15 @@ class HouseholdSync @Inject constructor(
             )
         }
 
+        /** [deletions] by the uid each record goes by now as well as the one it was deleted by. */
+        private fun byEitherName(deletions: Map<String, Long>): Map<String, Long> = deletions.toMutableMap().apply {
+            nowCalled.forEach { (was, now) -> deletions[was]?.let { at -> this[now] = maxOf(at, this[now] ?: 0L) } }
+        }
+
         private suspend fun mergePayments(incoming: List<TransactionEntity>) {
             val db = database
+            val local = db.transactionDao().getAll()
+            val known = fingerprintsThere(local)
             val theirSplits = read(BackupFormat.KEY_SPLITS, serializer::splitFromJson).groupBy { it.transactionId }
             val ourSplits = db.splitDao().getAll().groupBy { it.transactionId }
             table(
@@ -274,7 +293,7 @@ class HouseholdSync @Inject constructor(
                     db.transactionDao()::insert, db.transactionDao()::update,
                 ),
                 incoming = incoming,
-                local = db.transactionDao().getAll(), ids = transactions,
+                local = local, ids = transactions,
                 place = { payment ->
                     accounts[payment.accountId]?.let { account ->
                         payment.copy(
@@ -284,27 +303,38 @@ class HouseholdSync @Inject constructor(
                             personId = payment.personId?.let(people::get),
                             recurringRuleId = payment.recurringRuleId?.let(rules::get),
                             savingsGoalId = payment.savingsGoalId?.let(goals::get),
-                            importHash = fingerprintHere(payment, account),
+                            importHash = fingerprintHere(payment, account, known),
                         )
                     }
                 },
-                bucket = { Triple(it.accountId, it.amountMinor, it.type) },
+                bucket = { it.accountId to it.type },
                 rank = MergeRules::samePayment,
+                fresh = MergeRules::fresh,
                 blend = { winner, loser -> MergeRules.blend(winner, loser) },
                 // Its breakdown goes with it: the later version's, unless that
                 // one never had one and the other does.
                 parts = { theirRow, ourRow, ourId, theirsStand ->
-                    if (theirsStand) theirPaymentsStand += theirRow.id
                     fun bare(parts: List<TransactionSplitEntity>) = parts.sortedBy { it.position }.map { it.copy(id = 0, transactionId = ourId) }
                     val there = bare(theirSplits[theirRow.id].orEmpty().map { it.copy(categoryId = it.categoryId?.let(categories::get)) })
                     val here = bare(ourRow?.let { ourSplits[it.id] }.orEmpty())
                     val goneThere = (SyncTriggers.BREAKDOWN + theirRow.uid) in deletedThere
                     val goneHere = ourRow != null && (SyncTriggers.BREAKDOWN + ourRow.uid) in deletedHere
-                    val stands = when {
+                    val chosen = when {
                         force -> there
                         theirsStand -> there.ifEmpty { if (goneThere) there else here }
                         else -> here.ifEmpty { if (goneHere) here else there }
                     }
+                    // The same breakdown, but for a category one phone's database emptied.
+                    val other = if (chosen === there) here else there
+                    val filled = if (!force && theirRow.changedAt == ourRow?.changedAt && other.size == chosen.size) {
+                        chosen.zip(other) { part, twin -> if (part.label == twin.label) part.copy(categoryId = part.categoryId ?: twin.categoryId) else part }
+                    } else {
+                        chosen
+                    }
+                    val amount = db.transactionDao().getById(ourId)?.amountMinor
+                    // Made for another amount, that the other phone put right.
+                    val madeFor = if (chosen === there) theirRow.amountMinor else ourRow?.amountMinor
+                    val stands = if (force || amount == null || amount == madeFor) filled else MergeRules.addingUp(filled, amount)
                     if (stands != here) {
                         db.splitDao().deleteFor(ourId)
                         if (stands.isNotEmpty()) db.splitDao().insertAll(stands)
@@ -318,23 +348,49 @@ class HouseholdSync @Inject constructor(
         }
 
         /**
+         * What the other phone's fingerprints of payments here would be: the
+         * way to know a line it has since renamed, whose fingerprint can't be
+         * worked out from what it says now.
+         */
+        private fun fingerprintsThere(local: List<TransactionEntity>): Map<String, String> {
+            val numbered = accounts.entries.filter { (there, here) -> there != here }.groupBy({ it.value }, { it.key })
+            if (numbered.isEmpty()) return emptyMap()
+            return buildMap {
+                for (row in local) {
+                    val hash = row.importHash?.takeUnless { it.startsWith("live:") } ?: continue
+                    val theirNumbers = numbered[row.accountId] ?: continue
+                    val type = TransactionType.entries.firstOrNull { fingerprint(row.accountId, row, it) == hash } ?: continue
+                    theirNumbers.forEach { put(fingerprint(it, row, type), hash) }
+                }
+            }
+        }
+
+        private fun fingerprint(account: Long, row: TransactionEntity, type: TransactionType) =
+            TransactionFingerprint.of(account, row.date, row.amountMinor, type, row.description)
+
+        /**
          * [payment]'s fingerprint as this phone would make it. It has the
          * account's number in it, and an account added since pairing has a
          * different number here: kept as it was, the same statement would
          * come in twice, or match a payment on another account.
          */
-        private fun fingerprintHere(payment: TransactionEntity, account: Long): String? {
+        private fun fingerprintHere(payment: TransactionEntity, account: Long, known: Map<String, String>): String? {
             val hash = payment.importHash ?: return null
             if (account == payment.accountId || hash.startsWith("live:")) return hash
-            val type = TransactionType.entries.firstOrNull { type ->
-                TransactionFingerprint.of(payment.accountId, payment.date, payment.amountMinor, type, payment.description) == hash
-            } ?: return hash
-            return TransactionFingerprint.of(account, payment.date, payment.amountMinor, type, payment.description)
+            val type = TransactionType.entries.firstOrNull { fingerprint(payment.accountId, payment, it) == hash }
+                ?: return known[hash] ?: (MergeRules.ELSEWHERE + hash)
+            return fingerprint(account, payment, type)
         }
 
-        /** Receipts, by their picture: both phones' together, each on the payment the later change puts it on. */
+        /**
+         * Receipts, by their picture: both phones' together. One that's on a
+         * different payment on each goes on the one still counted, or the one
+         * changed later.
+         */
         private suspend fun mergeReceipts() {
             val dao = database.receiptDao()
+            val payments = database.transactionDao().getAll().associateBy { it.id }
+            val likelier = compareBy<TransactionEntity>({ !it.isArchived }, { it.changedAt }, { it.uid })
             fun gone(receipt: ReceiptEntity, deletions: Map<String, Long>) =
                 (deletions[SyncTriggers.RECEIPT + receipt.fileName] ?: 0L) >= receipt.addedAt
             val ours = dao.getAll()
@@ -346,16 +402,27 @@ class HouseholdSync @Inject constructor(
                 val mine = here[receipt.fileName]
                 if (mine == null) {
                     dao.insert(receipt.copy(id = 0, transactionId = payment))
-                } else if (mine.transactionId != payment && receipt.transactionId in theirPaymentsStand) {
-                    dao.moveTo(listOf(mine.id), payment)
+                } else if (mine.transactionId != payment) {
+                    val here = payments[mine.transactionId]
+                    val there = payments[payment] ?: return@forEach
+                    if (here == null || likelier.compare(there, here) > 0) dao.moveTo(listOf(mine.id), payment)
                 }
             }
+        }
+
+        private suspend fun breakRings() {
+            val all = database.categoryDao().getAll()
+            val uids = all.associate { it.id to it.uid }
+            val out = MergeRules.ringsBroken(all.associate { it.uid to it.parentId?.let(uids::get) })
+            all.filter { it.uid in out }.forEach { database.categoryDao().update(it.copy(parentId = null)) }
         }
 
         private suspend fun mergeBudget() {
             val dao = database.budgetDao()
             val theirChanges = read(BackupFormat.KEY_BUDGET_CHANGES, serializer::budgetChangeFromJson).groupBy { it.lineId }
             val theirShares = read(BackupFormat.KEY_BUDGET_SHARES, serializer::budgetShareFromJson).groupBy { it.lineId }
+            val ourShares = dao.getShares().groupBy { it.lineId }
+            val ourChanges = dao.getChanges().groupBy { it.lineId }
             table(
                 Rows<BudgetLineEntity>(
                     "budget_lines", { it.id }, { it.uid }, { it.changedAt }, { row, id, uid -> row.copy(id = id, uid = uid) },
@@ -365,18 +432,31 @@ class HouseholdSync @Inject constructor(
                 local = dao.getLines(), ids = lines,
                 place = { it.copy(categoryId = it.categoryId?.let(categories::get), accountId = it.accountId?.let(accounts::get)) },
                 bucket = { Triple(it.name.lowercase(), it.categoryId, it.accountId) },
+                blend = { winner, loser -> MergeRules.blend(winner, loser) },
                 // Its shares and month-by-month changes come with it.
                 parts = { theirRow, ourRow, ourId, theirsStand ->
-                    // The same change on both already: nothing to bring.
-                    if (theirsStand && (ourRow == null || theirRow.changedAt != ourRow.changedAt || force)) {
-                        sql.execSQL("DELETE FROM budget_changes WHERE line_id = ?", arrayOf<Any>(ourId))
+                    val shares = theirShares[theirRow.id].orEmpty()
+                        .mapNotNull { share -> people[share.personId]?.let { share.copy(lineId = ourId, personId = it) } }
+                    val changes = theirChanges[theirRow.id].orEmpty().map { it.copy(lineId = ourId) }
+                    val sharesHere = ourShares[ourId].orEmpty()
+                    val changesHere = ourChanges[ourId].orEmpty()
+                    val even = !force && ourRow != null && theirRow.changedAt == ourRow.changedAt
+                    // The same change on both, but for the share of somebody
+                    // deleted on one and kept after all: both phones' together.
+                    fun <T> stands(there: List<T>, here: List<T>, key: (T) -> Any): List<T> {
+                        val (first, second) = if (theirsStand) there to here else here to there
+                        val keys = first.map(key).toSet()
+                        return if (even) first + second.filter { key(it) !in keys } else first
+                    }
+                    val sharesNow = stands(shares, sharesHere) { it.personId }
+                    val changesNow = stands(changes, changesHere) { it.month }
+                    if (sharesNow.toSet() != sharesHere.toSet()) {
                         sql.execSQL("DELETE FROM budget_shares WHERE line_id = ?", arrayOf<Any>(ourId))
-                        theirChanges[theirRow.id].orEmpty().takeIf { it.isNotEmpty() }?.let { changes ->
-                            dao.insertChanges(changes.map { it.copy(lineId = ourId) })
-                        }
-                        theirShares[theirRow.id].orEmpty()
-                            .mapNotNull { share -> people[share.personId]?.let { share.copy(lineId = ourId, personId = it) } }
-                            .takeIf { it.isNotEmpty() }?.let { dao.insertShares(it) }
+                        if (sharesNow.isNotEmpty()) dao.insertShares(sharesNow)
+                    }
+                    if (changesNow.toSet() != changesHere.toSet()) {
+                        sql.execSQL("DELETE FROM budget_changes WHERE line_id = ?", arrayOf<Any>(ourId))
+                        if (changesNow.isNotEmpty()) dao.insertChanges(changesNow)
                     }
                 },
             )
@@ -399,6 +479,7 @@ class HouseholdSync @Inject constructor(
             bucket: ((E) -> Any?)? = null,
             rank: (E, E) -> Long? = { _, _ -> 0L },
             blend: (winner: E, loser: E) -> E = { winner, _ -> winner },
+            fresh: (E) -> E = { it },
             named: Named<E>? = null,
             parts: suspend (theirs: E, ours: E?, ourId: Long, theirsStand: Boolean) -> Unit = { _, _, _, _ -> },
         ) {
@@ -410,8 +491,16 @@ class HouseholdSync @Inject constructor(
                 emptyMap()
             } else {
                 // As this phone numbers things, so the two can be compared.
-                val placed = alive.filter { rows.uid(it) !in byUid }.mapNotNull(place)
-                MergeRules.pairs(placed, local.filter { rows.uid(it) !in theirUids }, rows.uid, bucket, rank)
+                val apart = alive.filter { rows.uid(it) !in byUid }
+                val oursApart = local.filter { rows.uid(it) !in theirUids }
+                // Found to be one by an earlier sync that only one phone finished.
+                val renamed = apart.mapNotNull { row ->
+                    val uid = rows.uid(row)
+                    oursApart.firstOrNull { nowCalled[uid] == rows.uid(it) || nowCalled[rows.uid(it)] == uid }?.let { uid to it }
+                }.distinctBy { rows.uid(it.second) }.toMap()
+                val found = renamed.values.map(rows.uid).toSet()
+                val placed = apart.filter { rows.uid(it) !in renamed }.mapNotNull(place)
+                renamed + MergeRules.pairs(placed, oursApart.filter { rows.uid(it) !in found }, rows.uid, bucket, rank)
                     .entries.associate { (theirRow, ourRow) -> rows.uid(theirRow) to ourRow }
             }
             fun oursFor(row: E): E? = byUid[rows.uid(row)] ?: twins[rows.uid(row)]
@@ -429,7 +518,7 @@ class HouseholdSync @Inject constructor(
                 fun finished(version: E, id: Long): E =
                     rows.numbered(version, id, uid).let { done -> names[uid]?.let { named!!.with(done, it) } ?: done }
                 if (ours == null) {
-                    val ourId = rows.insert(finished(placed, 0L))
+                    val ourId = rows.insert(finished(fresh(placed), 0L))
                     ids[rows.id(row)] = ourId
                     forgetDeletion(uid)
                     added++
@@ -446,6 +535,7 @@ class HouseholdSync @Inject constructor(
                         rows.update(done)
                         updated++
                     }
+                    listOf(rows.uid(row), rows.uid(ours)).filter { it != uid }.forEach { note(SyncTriggers.WAS + it, uid, rows.changed(done)) }
                     parts(row, ours, rows.id(ours), theirsStand)
                 }
             }
@@ -534,21 +624,23 @@ class HouseholdSync @Inject constructor(
                         continue
                     }
                 }
-                val ourChange = number("SELECT changed_at FROM `$from` WHERE `$key` = ?", value)
+                // By the name it goes by here, if the other phone still had it by another.
+                val named = value.takeIf { number("SELECT changed_at FROM `$from` WHERE `$key` = ?", it) != null } ?: nowCalled[value] ?: value
+                val ourChange = number("SELECT changed_at FROM `$from` WHERE `$key` = ?", named)
                 // An account used here since they deleted it stays, with all its payments.
                 val used = if (table != "accounts" || ourChange == null) {
                     null
                 } else {
-                    number("SELECT MAX(changed_at) FROM transactions WHERE account_id = (SELECT id FROM accounts WHERE uid = ?)", value)
+                    number("SELECT MAX(changed_at) FROM transactions WHERE account_id = (SELECT id FROM accounts WHERE uid = ?)", named)
                 }
                 if (ourChange != null && maxOf(ourChange, used ?: 0L) > at) continue
                 if (ourChange != null) {
-                    sql.execSQL("DELETE FROM `$from` WHERE `$key` = ?", arrayOf<Any>(value))
+                    sql.execSQL("DELETE FROM `$from` WHERE `$key` = ?", arrayOf<Any>(named))
                     deleted++
                 }
                 note(uid, table, at)
             }
-            deletedThere = there
+            deletedThere = byEitherName(there)
         }
 
         private fun number(query: String, value: String): Long? = sql.query(query, arrayOf<Any>(value)).use { c ->
@@ -563,6 +655,9 @@ class HouseholdSync @Inject constructor(
 
         private fun forgetDeletion(uid: String) = sql.execSQL("DELETE FROM deleted_records WHERE uid = ?", arrayOf<Any>(uid))
     }
+
+    /** The first sync went right through: the copy of what was here before can be replaced from now on. */
+    fun adoptionFinished() = backupManager.replacementFinished()
 
     private fun receiptToJson(receipt: ReceiptEntity): JSONObject = JSONObject().apply {
         put("id", receipt.id)

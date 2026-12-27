@@ -121,7 +121,7 @@ class SplitRepository @Inject constructor(
 
     companion object {
         /** What the part of a split payment nobody named is called. */
-        const val REST = "Rest of the shop"
+        const val REST = TransactionSplitEntity.REST
         private const val MIN_KEY = 3
     }
 }

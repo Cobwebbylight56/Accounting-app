@@ -4,9 +4,14 @@ import com.rhys.financetracker.data.live.BankAlertParser
 import com.rhys.financetracker.data.live.BankApps
 import com.rhys.financetracker.data.live.LiveTwins
 import com.rhys.financetracker.data.local.entity.AccountEntity
+import com.rhys.financetracker.data.local.entity.BudgetLineEntity
+import com.rhys.financetracker.data.local.entity.CategoryEntity
 import com.rhys.financetracker.data.local.entity.RecurringRuleEntity
+import com.rhys.financetracker.data.local.entity.SavingsGoalEntity
 import com.rhys.financetracker.data.local.entity.TransactionEntity
+import com.rhys.financetracker.data.local.entity.TransactionSplitEntity
 import com.rhys.financetracker.domain.model.RecordSource
+import com.rhys.financetracker.domain.model.TransactionType
 import java.time.temporal.ChronoUnit
 import kotlin.math.abs
 
@@ -77,8 +82,19 @@ object MergeRules {
      * phone numbers them.
      */
     fun samePayment(a: TransactionEntity, b: TransactionEntity): Long? {
-        if (a.accountId != b.accountId || a.amountMinor != b.amountMinor || a.type != b.type || a.isArchived != b.isArchived) return null
+        if (a.accountId != b.accountId || a.type != b.type || a.isArchived != b.isArchived) return null
         val days = abs(ChronoUnit.DAYS.between(a.date, b.date))
+        val billA = a.uid.startsWith(BILL)
+        val billB = b.uid.startsWith(BILL)
+        val sameBill = a.recurringRuleId != null && a.recurringRuleId == b.recurringRuleId
+        // One bill, set up on both phones and added by each for the same day.
+        if (billA && billB) return if (sameBill && a.uid.substringAfterLast(':') == b.uid.substringAfterLast(':')) 0 else null
+        if (a.amountMinor != b.amountMinor) {
+            // A wage isn't the same each time: the usual one added on one
+            // phone is the one the bank told the other of.
+            val alike = a.amountMinor <= b.amountMinor * 2 && b.amountMinor <= a.amountMinor * 2
+            return if (a.type == TransactionType.INCOME && billA != billB && sameBill && alike && days <= SAME_BILL_DAYS) STATEMENTS + days else null
+        }
         val alertA = alert(a)
         val alertB = alert(b)
 
@@ -103,9 +119,6 @@ object MergeRules {
             }
         }
 
-        val billA = a.uid.startsWith(BILL)
-        val billB = b.uid.startsWith(BILL)
-        val sameBill = a.recurringRuleId != null && a.recurringRuleId == b.recurringRuleId
         // The bill the app added on one phone; on the other, the statement or
         // alert that came first and was tied to the same bill.
         if (billA != billB && sameBill && days <= SAME_BILL_DAYS) return STATEMENTS + days
@@ -121,7 +134,10 @@ object MergeRules {
     /** The version of a payment that stands: [winner], the later change, with what the other knows better. */
     fun blend(winner: TransactionEntity, loser: TransactionEntity): TransactionEntity {
         var row = winner
-        if (loser.source == RecordSource.STATEMENT && winner.source != RecordSource.STATEMENT) {
+        val fromStatement = loser.source == RecordSource.STATEMENT && winner.source != RecordSource.STATEMENT
+        val toldByBank = loser.source == RecordSource.LIVE && winner.uid.startsWith(BILL) &&
+            winner.source != RecordSource.STATEMENT && winner.source != RecordSource.LIVE
+        if (fromStatement || toldByBank) {
             // The bank's own figures, however late the other version was touched.
             // Losing the fingerprint would let the statement come in twice.
             row = row.copy(
@@ -137,29 +153,112 @@ object MergeRules {
         if (winner.type == loser.type && loser.categoryId != null && (theirChoice || onlyOne)) {
             row = row.copy(categoryId = loser.categoryId, categoryByUser = loser.categoryByUser)
         }
+        val even = winner.changedAt == loser.changedAt
         return row.copy(
-            importHash = row.importHash ?: loser.importHash,
+            importHash = mark(listOf(row.importHash, winner.importHash, loser.importHash), row.source),
             recurringRuleId = row.recurringRuleId ?: loser.recurringRuleId,
+            // A move with nowhere to go to is money lost.
+            transferAccountId = row.transferAccountId ?: loser.transferAccountId.takeIf { even || winner.type == TransactionType.TRANSFER },
+            categoryId = row.categoryId ?: loser.categoryId.takeIf { even },
+            personId = row.personId ?: loser.personId.takeIf { even },
         )
     }
 
-    /** The later change, with whichever balance was read from the bank last. */
-    fun blend(winner: AccountEntity, loser: AccountEntity): AccountEntity =
-        if (loser.balanceReadAt <= winner.balanceReadAt) {
+    /**
+     * What says where a payment came from, of what both versions have: for a
+     * statement's, its fingerprint before an alert's mark, or the statement
+     * would come in twice; and one with this phone's own number in it first.
+     */
+    private fun mark(marks: List<String?>, source: RecordSource): String? {
+        val known = marks.filterNotNull()
+        val first = if (source == RecordSource.STATEMENT) known.filterNot { it.startsWith("live:") }.ifEmpty { known } else known
+        return (first.firstOrNull { !it.startsWith(ELSEWHERE) } ?: first.firstOrNull())?.removePrefix(ELSEWHERE)
+    }
+
+    /** [row] as it goes in when the other phone had it and this one didn't. */
+    fun fresh(row: TransactionEntity): TransactionEntity = row.copy(importHash = row.importHash?.removePrefix(ELSEWHERE))
+
+    // Records last changed at the same moment are the same record, but for
+    // what one phone's database emptied: the category, person or account it
+    // named was deleted there. When that deletion was overruled, what it
+    // named is back, and the version that still names it is the right one.
+
+    fun blend(winner: CategoryEntity, loser: CategoryEntity): CategoryEntity =
+        if (winner.changedAt != loser.changedAt) winner else winner.copy(parentId = winner.parentId ?: loser.parentId)
+
+    fun blend(winner: SavingsGoalEntity, loser: SavingsGoalEntity): SavingsGoalEntity =
+        if (winner.changedAt != loser.changedAt) {
             winner
         } else {
-            winner.copy(
-                openingBalanceMinor = loser.openingBalanceMinor,
-                openingBalanceDate = loser.openingBalanceDate,
-                balanceReadAt = loser.balanceReadAt,
-            )
+            winner.copy(accountId = winner.accountId ?: loser.accountId, personId = winner.personId ?: loser.personId)
         }
+
+    fun blend(winner: BudgetLineEntity, loser: BudgetLineEntity): BudgetLineEntity =
+        if (winner.changedAt != loser.changedAt) {
+            winner
+        } else {
+            winner.copy(categoryId = winner.categoryId ?: loser.categoryId, accountId = winner.accountId ?: loser.accountId)
+        }
+
+    /**
+     * A breakdown made to come to [amountMinor] again, when the amount was
+     * put right on one phone and the breakdown made on the other: the rest of
+     * the shop takes up the difference, or, when the parts alone come to
+     * more, there's none. As SplitRepository.reconcile does on one phone.
+     */
+    fun addingUp(parts: List<TransactionSplitEntity>, amountMinor: Long): List<TransactionSplitEntity> {
+        if (parts.isEmpty() || parts.sumOf { it.amountMinor } == amountMinor) return parts
+        val named = parts.filterNot { it.label == TransactionSplitEntity.REST && it.categoryId == null }
+        val rest = amountMinor - named.sumOf { it.amountMinor }
+        if (rest < 0 || named.isEmpty()) return emptyList()
+        val whole = if (rest == 0L) named else named + named.first().copy(categoryId = null, amountMinor = rest, label = TransactionSplitEntity.REST)
+        return whole.mapIndexed { i, part -> part.copy(position = i) }
+    }
+
+    /**
+     * Categories to take out of their group, by uid, given each one's group:
+     * where one phone put Food in Kids and the other Kids in Food, each is
+     * inside the other and neither is anywhere. The lowest uid in the ring
+     * comes out.
+     */
+    fun ringsBroken(groupOf: Map<String, String?>): Set<String> {
+        val out = mutableSetOf<String>()
+        val clear = mutableSetOf<String>()
+        for (start in groupOf.keys.sorted()) {
+            val path = mutableListOf<String>()
+            var at: String? = start
+            while (at != null && at !in clear && at !in path) {
+                path += at
+                at = if (at in out) null else groupOf[at]
+            }
+            if (at != null && at in path) out += path.drop(path.indexOf(at)).min()
+            clear += path
+        }
+        return out
+    }
+
+    /** The later change, with whichever balance was read from the bank last. */
+    fun blend(winner: AccountEntity, loser: AccountEntity): AccountEntity {
+        val row = if (winner.changedAt == loser.changedAt) winner.copy(personId = winner.personId ?: loser.personId) else winner
+        if (loser.balanceReadAt <= winner.balanceReadAt) return row
+        return row.copy(
+            openingBalanceMinor = loser.openingBalanceMinor,
+            openingBalanceDate = loser.openingBalanceDate,
+            balanceReadAt = loser.balanceReadAt,
+        )
+    }
 
     /** The later change, on from wherever either phone has got to with it. */
     fun blend(winner: RecurringRuleEntity, loser: RecurringRuleEntity): RecurringRuleEntity {
         val sameSchedule = winner.frequency == loser.frequency && winner.interval == loser.interval && winner.startDate == loser.startDate
-        if (!sameSchedule) return winner
-        return winner.copy(
+        val even = winner.changedAt == loser.changedAt
+        val row = winner.copy(
+            transferAccountId = winner.transferAccountId ?: loser.transferAccountId.takeIf { even || winner.type == TransactionType.TRANSFER },
+            categoryId = winner.categoryId ?: loser.categoryId.takeIf { even },
+            personId = winner.personId ?: loser.personId.takeIf { even },
+        )
+        if (!sameSchedule) return row
+        return row.copy(
             nextDueDate = maxOf(winner.nextDueDate, loser.nextDueDate),
             lastGeneratedDate = listOfNotNull(winner.lastGeneratedDate, loser.lastGeneratedDate).maxOrNull(),
             occurrencesGenerated = maxOf(winner.occurrencesGenerated, loser.occurrencesGenerated),
@@ -177,6 +276,9 @@ object MergeRules {
     }
 
     private const val BILL = "rule:"
+
+    /** Before a fingerprint with the other phone's number for the account in it, that couldn't be remade with this one's. */
+    const val ELSEWHERE = "elsewhere:"
 
     /** How far apart two phones hear one alert from the bank. */
     private const val SAME_ALERT_MILLIS = 90_000L
