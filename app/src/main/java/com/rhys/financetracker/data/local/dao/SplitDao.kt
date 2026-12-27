@@ -70,6 +70,10 @@ interface SplitDao {
     @Query("DELETE FROM transaction_splits WHERE transaction_id = :transactionId")
     suspend fun deleteFor(transactionId: Long)
 
+    /** Puts a payment's breakdown on another copy of the same payment. */
+    @Query("UPDATE transaction_splits SET transaction_id = :to WHERE transaction_id = :from")
+    suspend fun moveAll(from: Long, to: Long)
+
     @Insert
     suspend fun insertAll(parts: List<TransactionSplitEntity>)
 

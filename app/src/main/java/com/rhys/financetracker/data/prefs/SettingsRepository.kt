@@ -93,6 +93,7 @@ class SettingsRepository @Inject constructor(
         val SETUP_HIDDEN = booleanPreferencesKey("setup_checklist_hidden")
         val NEEDS_LOOK_SNOOZED_UNTIL = longPreferencesKey("needs_look_snoozed_until")
         val STATEMENT_GAPS_OK = stringSetPreferencesKey("statement_gaps_ok")
+        val DOUBLE_CHECK_RIGHT = stringSetPreferencesKey("double_check_right")
         val TIPS_ON = booleanPreferencesKey("tips_on")
         val NEW_OFF_AT = stringPreferencesKey("new_pointers_off_at")
         val TIPS_SEEN = stringSetPreferencesKey("tips_seen")
@@ -251,7 +252,7 @@ class SettingsRepository @Inject constructor(
                 Keys.LIVE_ALERT_SEEN, Keys.LIVE_ALERT_LAST, Keys.LIVE_ALERT_LOG, Keys.SUBSCRIPTION_PLANS,
                 Keys.PROGRESS_REPORTS, Keys.PROGRESS_UNSEEN, Keys.PROGRESS_CHECKED, Keys.LIVE_CARD_ACCOUNTS,
                 Keys.STATEMENT_GAPS_OK, Keys.PRICE_RISES_SEEN, Keys.BUDGET_SUGGESTIONS_SEEN,
-                Keys.STATEMENT_ACCOUNTS, Keys.DEFAULT_ACCOUNT_ID, Keys.BALANCE_GAPS,
+                Keys.STATEMENT_ACCOUNTS, Keys.DEFAULT_ACCOUNT_ID, Keys.BALANCE_GAPS, Keys.DOUBLE_CHECK_RIGHT,
             ).forEach { prefs.remove(it) }
         }
     }
@@ -459,6 +460,21 @@ class SettingsRepository @Inject constructor(
     /** Says [keys] ("accountId:2026-10") had no statement to import. */
     suspend fun markStatementGapsOk(keys: Collection<String>) {
         context.dataStore.edit { it[Keys.STATEMENT_GAPS_OK] = it[Keys.STATEMENT_GAPS_OK].orEmpty() + keys }
+    }
+
+    suspend fun unmarkStatementGapsOk(keys: Collection<String>) {
+        context.dataStore.edit { it[Keys.STATEMENT_GAPS_OK] = it[Keys.STATEMENT_GAPS_OK].orEmpty() - keys.toSet() }
+    }
+
+    suspend fun unmarkDoubleCheckRight(key: String) {
+        context.dataStore.edit { it[Keys.DOUBLE_CHECK_RIGHT] = it[Keys.DOUBLE_CHECK_RIGHT].orEmpty() - key }
+    }
+
+    /** What a person's double check pointed out and they said was right: see DoubleCheck. */
+    val doubleCheckRight: Flow<Set<String>> = preferences.map { it[Keys.DOUBLE_CHECK_RIGHT].orEmpty() }
+
+    suspend fun markDoubleCheckRight(key: String) {
+        context.dataStore.edit { it[Keys.DOUBLE_CHECK_RIGHT] = it[Keys.DOUBLE_CHECK_RIGHT].orEmpty() + key }
     }
 
     suspend fun setTipsOn(on: Boolean) = put(Keys.TIPS_ON, on)

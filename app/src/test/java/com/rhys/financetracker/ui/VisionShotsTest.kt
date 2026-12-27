@@ -115,6 +115,45 @@ class VisionShotsTest {
 
     @Test fun budgetLight() = shoot("13-budget-light", ThemeMode.LIGHT) { Budget() }
 
+    @Test fun doubleCheckDark() = shoot("14-double-check-dark", ThemeMode.DARK) { DoubleChecked() }
+
+    @Test fun doubleCheckLight() = shoot("15-double-check-light", ThemeMode.LIGHT) { DoubleChecked() }
+
+    /** A person's double check, with one of most things found. */
+    @Composable
+    private fun DoubleChecked() {
+        fun day(m: Int, d: Int) = java.time.LocalDate.of(2026, m, d)
+        fun paid(id: Long, what: String, pence: Long, date: java.time.LocalDate, source: com.rhys.financetracker.domain.model.RecordSource) =
+            com.rhys.financetracker.data.local.entity.TransactionEntity(
+                id = id, amountMinor = pence, type = com.rhys.financetracker.domain.model.TransactionType.EXPENSE, date = date,
+                description = what, accountId = 1, source = source, importHash = "h$id",
+            )
+        val read = com.rhys.financetracker.domain.model.RecordSource.STATEMENT
+        val typed = com.rhys.financetracker.domain.model.RecordSource.MANUAL
+        val alert = com.rhys.financetracker.domain.model.RecordSource.LIVE
+        com.rhys.financetracker.ui.people.DoubleCheckResult(
+            result = com.rhys.financetracker.data.repository.PersonDoubleCheck(
+                personName = "Sam",
+                report = com.rhys.financetracker.domain.report.DoubleCheck.CheckReport(
+                    findings = listOf(
+                        com.rhys.financetracker.domain.report.DoubleCheck.DoesNotAddUp(1, day(8, 31), day(9, 30), -1_500, null, "a"),
+                        com.rhys.financetracker.domain.report.DoubleCheck.MissingMonths(2, listOf(java.time.YearMonth.of(2026, 6))),
+                        com.rhys.financetracker.domain.report.DoubleCheck.Doubled(
+                            1, paid(1, "VIRGIN MEDIA PAYMENTS 9981", 4_650, day(9, 11), read), paid(2, "Virgin media", 4_650, day(9, 9), typed), true,
+                        ),
+                        com.rhys.financetracker.domain.report.DoubleCheck.NotOnStatement(1, paid(3, "HOTEL DEPOSIT", 9_000, day(9, 10), alert)),
+                    ),
+                    proven = listOf(com.rhys.financetracker.domain.report.DoubleCheck.Proven(1, day(1, 30), day(8, 31))),
+                    payments = 412, statements = 11, from = day(1, 2), to = day(9, 30),
+                ),
+                accountNames = mapOf(1L to "Current account", 2L to "Zopa card"),
+                checked = listOf(com.rhys.financetracker.domain.report.DoubleCheck.Account(1, "a", "Current account", true), com.rhys.financetracker.domain.report.DoubleCheck.Account(2, "b", "Zopa card", true)),
+                statementNotes = emptyMap(),
+            ),
+            onOpenAccount = {}, onOpenPayment = {}, onImportFor = {}, onPutAway = { _, _ -> }, onRight = {}, onNoteRight = {},
+        )
+    }
+
     /** The Budget tab's sheet and graph: a column each, the months that went over in red. */
     @Composable
     private fun Budget() {

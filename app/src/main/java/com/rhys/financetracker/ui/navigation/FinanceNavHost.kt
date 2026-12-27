@@ -588,6 +588,19 @@ private fun NavGraphBuilder.editorDestinations(
             onOpenAccount = { navController.navigate(Routes.accountView(it)) },
             onImportStatement = { navController.navigate(Routes.importForPerson(it)) },
             onOpenPeopleMoney = { navController.navigate(Routes.sentToPeople(it)) },
+            onDoubleCheck = { navController.navigate(Routes.doubleCheck(it)) },
+        )
+    }
+
+    composable(
+        route = Routes.DOUBLE_CHECK_PATTERN,
+        arguments = listOf(navArgument(Routes.ARG_ID) { type = NavType.StringType }),
+    ) {
+        com.rhys.financetracker.ui.people.DoubleCheckScreen(
+            onBack = { navController.popBackStack() },
+            onOpenAccount = { navController.navigate(Routes.accountView(it)) },
+            onOpenPayment = { navController.navigate(Routes.transactionView(it)) },
+            onImportFor = { navController.navigate(Routes.importForAccount(it)) },
         )
     }
 

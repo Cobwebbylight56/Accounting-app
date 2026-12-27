@@ -284,6 +284,7 @@ fun PersonHubScreen(
     onOpenAccount: (Long) -> Unit,
     onImportStatement: (Long) -> Unit,
     onOpenPeopleMoney: (Long) -> Unit = {},
+    onDoubleCheck: (Long) -> Unit = {},
     viewModel: PersonHubViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
@@ -412,6 +413,16 @@ fun PersonHubScreen(
                         onClick = { person?.let { onImportStatement(it.id) } },
                         modifier = Modifier.fillMaxWidth(),
                     ) { Text("Import a statement") }
+                    Spacer(Modifier.height(8.dp))
+                    OutlinedButton(
+                        onClick = { person?.let { onDoubleCheck(it.id) } },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) { Text("Double check everything") }
+                    Text(
+                        text = "Goes over all that's been uploaded for them: anything missing, in twice, or that doesn't add up.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                 }
             }
 

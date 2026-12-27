@@ -25,6 +25,10 @@ interface ReceiptDao {
     @Insert
     suspend fun insert(receipt: ReceiptEntity): Long
 
+    /** Puts receipts on another payment: the copy of theirs that's kept. */
+    @Query("UPDATE receipts SET transaction_id = :transactionId WHERE id IN (:ids)")
+    suspend fun moveTo(ids: List<Long>, transactionId: Long)
+
     @Delete
     suspend fun delete(receipt: ReceiptEntity)
 

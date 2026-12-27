@@ -22,6 +22,15 @@ object ReleaseNotes {
     /** Every release, newest first. */
     val ALL: List<Release> = listOf(
         Release(
+            "2.17.0", LocalDate.of(2026, 12, 27), "Double check",
+            listOf(
+                "Each person's page has a Double check everything button, under Statements. It goes over all that's been uploaded for them and says what's missing, what's in twice, and what doesn't add up.",
+                "Where two statements print a balance, it checks every payment between them against the bank's own figures. When they agree, that stretch is proved: nothing missing, nothing twice. When they don't, it says how much is out and between which dates.",
+                "It also finds months with no statement, the same statement on two accounts, payments counted here that the statement never showed, regular payments that didn't go out, and payments deleted since a statement came in.",
+                "Nothing changes until you say. An extra copy is put away, not deleted, with its category, receipt and breakdown moved to the one that's kept, and Undo puts it back. Say Both are real or It's right and it isn't pointed out again.",
+            ),
+        ),
+        Release(
             "2.16.0", LocalDate.of(2026, 12, 7), "Two phones",
             listOf(
                 "Settings → Two phones keeps both your phones up to date with each other. Hold them close, open the page on both and tap the same button: they talk over Bluetooth and Wi-Fi, never the internet, and receipt pictures come across too.",

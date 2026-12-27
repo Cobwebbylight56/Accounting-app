@@ -725,6 +725,42 @@ statement is checked against that person:
 If the person has no account of the statement's kind, it offers to add one
 for them there and then.
 
+### Double check everything
+
+On a person's page, under Statements, **Double check everything** goes over
+all that's been uploaded for them, on every account that's theirs. The top
+says how much it went over, and what's proved right.
+
+**The proof.** Where two statements print a balance, one's closing balance
+plus every payment after it should come to the next one's. When it does,
+that stretch gets a ✓: nothing in it is missing or in twice. It needs two
+statements with balances on the account, the older one imported first.
+
+What it points out:
+
+* **Doesn't add up** — how much is out, and between which dates. If one
+  payment going the other way explains it, that payment is named.
+* **Statements missing** — months with none in. **Import** one, or say it was
+  empty.
+* **On two accounts** — much of one account's statement is on another too, so
+  it probably went into both. Open the wrong one and undo that import.
+* **In twice** — one payment held two times, such as one you typed in and the
+  same one off the statement. **Put the extra away** keeps the statement's.
+* **Maybe in twice** — alike, but they could be two real payments. Look, then
+  put one away or say **Both are real**.
+* **Not on the statement** — counted here, but the bank's statement for that
+  day doesn't show it: an alert for a payment that never went through, or one
+  typed in on the wrong account. The last few days of a statement are left
+  out, as card payments take a while to reach it.
+* **Regular payments missing** — usually there, and not on a day a statement
+  covers.
+* **Deleted since** — payments a statement brought in that aren't here now.
+
+Nothing changes until you choose. Putting a payment away stops it counting
+but doesn't delete it; its category, receipt and breakdown go to the copy
+that's kept, and **Undo** puts everything back. Whatever you say is right
+isn't pointed out again.
+
 ### Account balances and statements
 
 An account's balance is **the money in it on a day you give** — "on 21
