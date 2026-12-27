@@ -229,16 +229,12 @@ internal fun DoubleCheckResult(
         val sums = findings.filterIsInstance<DoubleCheck.DoesNotAddUp>()
         if (sums.isNotEmpty() || result.statementNotes.isNotEmpty()) {
             SectionCard(title = "Doesn't add up", subtitle = "Against the bank's own balances") {
-                Things(sums + result.statementNotes.toList()) { thing ->
-                    if (thing is DoubleCheck.DoesNotAddUp) {
-                        SumRow(thing, name(thing.accountId), onOpenAccount, onOpenPayment, onRight)
-                    } else {
-                        @Suppress("UNCHECKED_CAST")
-                        val (accountId, note) = thing as Pair<Long, String>
-                        Thing(title = name(accountId), detail = "On its last statement: $note") {
-                            OutlinedButton(onClick = { onOpenAccount(accountId) }) { Text("Open account") }
-                            TextButton(onClick = { onNoteRight(accountId) }) { Text("It's fine") }
-                        }
+                Things(sums) { SumRow(it, name(it.accountId), onOpenAccount, onOpenPayment, onRight) }
+                if (sums.isNotEmpty() && result.statementNotes.isNotEmpty()) HorizontalDivider(modifier = Modifier.padding(vertical = 6.dp))
+                Things(result.statementNotes.toList()) { (accountId, note) ->
+                    Thing(title = name(accountId), detail = "On its last statement: $note") {
+                        OutlinedButton(onClick = { onOpenAccount(accountId) }) { Text("Open account") }
+                        TextButton(onClick = { onNoteRight(accountId) }) { Text("It's fine") }
                     }
                 }
             }
