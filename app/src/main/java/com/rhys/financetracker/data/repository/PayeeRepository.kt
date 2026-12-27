@@ -1,5 +1,6 @@
 package com.rhys.financetracker.data.repository
 
+import com.rhys.financetracker.data.importer.MerchantCategoriser
 import com.rhys.financetracker.data.importer.PayeeNames
 import com.rhys.financetracker.data.local.dao.TransactionDao
 import com.rhys.financetracker.data.prefs.SettingsRepository
@@ -124,7 +125,9 @@ class PayeeRepository @Inject constructor(
         val payee = PayeeNames.of(description)
         if (payee.isBlank()) return emptyList()
         return transactionDao.entriesOfType(type.name).filter { entry ->
-            entry.id != exceptId && PayeeNames.of(entry.description).equals(payee, ignoreCase = true)
+            entry.id != exceptId && PayeeNames.of(entry.description).equals(payee, ignoreCase = true) &&
+                // Tesco Mobile isn't Tesco, whatever the names come down to.
+                MerchantCategoriser.sameSort(description, entry.description)
         }
     }
 

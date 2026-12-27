@@ -309,9 +309,11 @@ class ReceiptRepository @Inject constructor(
     }
 
     private suspend fun learned(): Map<String, String> =
-        transactionDao.getUserFiledDescriptions(SpreadsheetImporter.LEARNED_PAYEE_LIMIT)
-            .filterNot { it.categoryName in Refiling.VAGUE }
-            .associate { TransactionFingerprint.normaliseDescription(it.description) to it.categoryName }
+        MerchantCategoriser.learnedFrom(
+            transactionDao.getUserFiledDescriptions(SpreadsheetImporter.LEARNED_PAYEE_LIMIT)
+                .filterNot { it.categoryName in Refiling.VAGUE }
+                .map { it.description to it.categoryName },
+        )
 
     private suspend fun categoryIdFor(payee: String, type: TransactionType, learned: Map<String, String>): Long? {
         val name = MerchantCategoriser.categoryFor(payee, type, learned) ?: return null

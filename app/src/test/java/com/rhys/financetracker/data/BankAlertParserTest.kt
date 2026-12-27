@@ -222,4 +222,67 @@ class BankAlertParserTest {
         assertEquals("TESCO", BankAlertParser.parse("You've spent £9.00 at TESCO", null)!!.payee)
         assertEquals("Boots", BankAlertParser.parse("Contactless at Boots", "£4.00 spent")!!.payee)
     }
+
+    private fun name(title: String, text: String?, wallet: Boolean = false) =
+        BankAlertParser.parse(title, text, assumeSpending = wallet)?.payee
+
+    @Test
+    fun `a payment that couldn't be taken isn't one, however the apostrophe is written`() {
+        assertNull(BankAlertParser.parse("Lloyds", "Your payment of £50.00 to British Gas couldn\u2019t be taken"))
+    }
+
+    @Test
+    fun `the shop is the first name after to or at, and may start with a card's word or a number`() {
+        assertEquals("Greggs at Leeds Station", name("Starling", "You paid £4.00 to Greggs at Leeds Station"))
+        assertEquals("George at Asda", name("Starling", "You paid £15.00 to George at Asda"))
+        assertEquals("Costa", name("Chase", "Thanks to Chase, you spent £4.00 at Costa"))
+        assertEquals("CARD FACTORY 221", name("Nationwide", "You've spent £4.50 at CARD FACTORY 221 on your card ending 1234."))
+        assertEquals("KLARNA", name("Lloyds", "£45.00 has gone out of your account ending 5678 to KLARNA. Your balance is now £10.00"))
+        assertEquals("3 MOBILE", name("Barclays", "You paid £10.00 to 3 MOBILE"))
+        assertEquals("Greggs", name("Monzo", "You spent £4.00 at 10:23 at Greggs"))
+        assertEquals("EG On The Move", name("Monzo", "You spent £40.00 at EG On The Move on 12 Dec"))
+        assertEquals("STOKE ON TRENT COUNCIL", name("Lloyds", "£85.00 has gone out of your account to STOKE ON TRENT COUNCIL."))
+        assertEquals("YO! Sushi", name("Lloyds", "You've spent £12.00 at YO! Sushi"))
+        assertEquals("Tesco", name("Google Wallet", "Paid £3.00 to Apple Pay card at Tesco"))
+    }
+
+    @Test
+    fun `a name ends at a new line or the words after it`() {
+        assertEquals("TESCO STORES 3012", name("Nationwide", "You've spent £12.50 at TESCO STORES 3012\nYour balance is £840.10"))
+        assertEquals("Hobbs", name("Chase", "You spent £22.50 at Hobbs today"))
+        assertEquals("Pret A Manger", name("Chase", "You spent £4.50 at Pret A Manger and earned £0.04 cashback"))
+    }
+
+    @Test
+    fun `a wallet's card is never the shop, with or without its digits`() {
+        assertEquals("Tesco Express", name("Tesco Express", "£8.40 with Zopa Credit Card", wallet = true))
+        assertEquals("Tesco Express", name("Zopa Credit Card ••1486", "Tesco Express £8.40", wallet = true))
+        assertEquals("Tesco Express", name("Samsung Wallet", "Tesco Express £8.40 Visa ****1234", wallet = true))
+        assertEquals("Tesco Express", name("You've spent £8.40", "Tesco Express"))
+        assertEquals("Card payment", name("You've spent £8.40", "Tap to see details"))
+        assertEquals("Card payment", name("HSBC UK", "Card payment of £5.00"))
+    }
+
+    @Test
+    fun `cash, refunds, interest and wages keep the word that says so`() {
+        assertEquals("Cash withdrawal at SAINSBURYS LEEDS", name("Nationwide", "Cash withdrawal of £50.00 at SAINSBURYS LEEDS"))
+        assertEquals("Cash", MerchantCategoriser.categoryFor("Cash withdrawal at SAINSBURYS LEEDS"))
+        assertEquals("Refund from ASOS", name("Lloyds", "Refund of £9.99 from ASOS"))
+        assertEquals("Interest", name("Nationwide", "Interest of £1.20 has been paid into your account"))
+        val wage = BankAlertParser.parse("You've been paid", "You\u2019ve been paid £1,850.00 by ACME LTD")!!
+        assertEquals(TransactionType.INCOME, wage.type)
+        assertEquals("ACME LTD", wage.payee)
+        val deposit = BankAlertParser.parse("Lloyds", "You paid a £100.00 deposit to Haven Holidays")!!
+        assertEquals(TransactionType.EXPENSE, deposit.type)
+        assertEquals("Haven Holidays", deposit.payee)
+        // Money in that names nobody isn't money with a person, left out of income.
+        assertNull(MerchantCategoriser.categoryFor("Money in", TransactionType.INCOME))
+    }
+
+    @Test
+    fun `money sent to somebody is told from money spent with them`() {
+        assertEquals(true, BankAlertParser.parse("Monzo", "You sent £30.00 to Alex Smith")!!.sentToSomebody)
+        assertEquals(true, BankAlertParser.parse("Santander", "You transferred £30.00 to Alex Smith")!!.sentToSomebody)
+        assertEquals(false, BankAlertParser.parse("Starling", "You paid £30.00 to Alex Smith")!!.sentToSomebody)
+    }
 }

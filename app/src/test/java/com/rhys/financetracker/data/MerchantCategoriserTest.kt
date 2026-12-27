@@ -276,4 +276,29 @@ class MerchantCategoriserTest {
         assertNotEquals("Coffee & snacks", MerchantCategoriser.ruleCategory("PRETTYLITTLETHING"))
         assertEquals("Coffee & snacks", MerchantCategoriser.ruleCategory("PRET A MANGER"))
     }
+
+    @Test
+    fun `what was filed for one shop isn't used for another whose name starts the same`() {
+        fun filed(vararg rows: Pair<String, String>) = MerchantCategoriser.learnedFrom(rows.toList())
+        assertEquals("Groceries", MerchantCategoriser.categoryFor("Tesco", learned = filed("TESCO MOBILE 8823" to "Mobile")))
+        assertEquals("Taxis", MerchantCategoriser.categoryFor("Uber", learned = filed("UBER EATS HELP" to "Takeaways")))
+        assertEquals("Subscriptions", MerchantCategoriser.categoryFor("AMAZON PRIME*2K3", learned = filed("Amazon" to "Shopping")))
+        assertEquals(null, MerchantCategoriser.categoryFor("COS", learned = filed("COSTA COFFEE 221" to "Coffee & snacks")))
+        // The same shop still is, whatever the apostrophe and accents.
+        assertEquals("Treats", MerchantCategoriser.categoryFor("McDonald's", learned = filed("MCDONALDS 1022 LEEDS" to "Treats")))
+        assertEquals("Treats", MerchantCategoriser.categoryFor("MCDONALDS 1022 LEEDS", learned = filed("McDonald\u2019s" to "Treats")))
+        assertEquals("Coffee & snacks", MerchantCategoriser.categoryFor("Caff\u00e8 Nero"))
+        assertEquals("Clothes", MerchantCategoriser.categoryFor("Hobbs", learned = filed("HOBBS LEEDS" to "Clothes")))
+        // The commonest filing counts, and a nameless payment teaches nothing.
+        assertEquals("Fun", MerchantCategoriser.categoryFor("HOBBS", learned = filed("HOBBS" to "Fun", "HOBBS" to "Clothes")))
+        assertEquals("Card spending", MerchantCategoriser.categoryFor("Card payment", learned = filed("Card payment" to "Groceries")))
+    }
+
+    @Test
+    fun `short names count only when they're the whole of it`() {
+        assertEquals("Fuel", MerchantCategoriser.categoryFor("Pump 3012"))
+        assertEquals("Mobile", MerchantCategoriser.categoryFor("Three"))
+        assertNotEquals("Fuel", MerchantCategoriser.categoryFor("The Pump House"))
+        assertNotEquals("Mobile", MerchantCategoriser.categoryFor("Three Horseshoes"))
+    }
 }

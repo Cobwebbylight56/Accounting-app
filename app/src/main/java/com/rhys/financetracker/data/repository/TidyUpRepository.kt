@@ -277,9 +277,11 @@ class TidyUpRepository @Inject constructor(
 
     /** What the user filed each payee under, by normalised description. */
     private suspend fun learnedFromUser(): Map<String, String> =
-        transactionDao.getUserFiledDescriptions(SpreadsheetImporter.LEARNED_PAYEE_LIMIT)
-            .filterNot { it.categoryName in VAGUE }
-            .associate { TransactionFingerprint.normaliseDescription(it.description) to it.categoryName }
+        MerchantCategoriser.learnedFrom(
+            transactionDao.getUserFiledDescriptions(SpreadsheetImporter.LEARNED_PAYEE_LIMIT)
+                .filterNot { it.categoryName in VAGUE }
+                .map { it.description to it.categoryName },
+        )
 
     /**
      * Re-sorts everything the app filed by itself — never an entry with the

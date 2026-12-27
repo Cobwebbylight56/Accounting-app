@@ -40,7 +40,7 @@ object MerchantCategoriser {
         type: TransactionType = TransactionType.EXPENSE,
         learned: Map<String, String> = emptyMap(),
     ): String? {
-        val text = TransactionFingerprint.normaliseDescription(description)
+        val text = TransactionFingerprint.tidyPayee(description)
         if (text.isBlank()) return null
 
         learnedCategory(description, learned)?.let { return it }
@@ -58,7 +58,7 @@ object MerchantCategoriser {
      * [learned] is consulted — never the built-in rules.
      */
     fun learnedCategory(description: String, learned: Map<String, String>): String? {
-        val text = TransactionFingerprint.normaliseDescription(description)
+        val text = TransactionFingerprint.tidyPayee(description)
         if (text.isBlank()) return null
         learned[text]?.let { return it }
         // A payee remembered under a longer reference still counts: banks add
@@ -71,7 +71,7 @@ object MerchantCategoriser {
         learned.entries.firstOrNull { (merchant, _) ->
             merchant.length >= MIN_LEARNED_PREFIX &&
                 PayeeNames.of(merchant).isNotBlank() &&
-                (text.startsWith(merchant) || merchant.startsWith(text))
+                startsTheSame(text, merchant) && sameSort(text, merchant)
         }?.let { return it.value }
         // The same payee under a different reference: "TESCO PFS 3012" and
         // "TESCO PFS 4471" are the one filling station. What the user chose
@@ -79,9 +79,45 @@ object MerchantCategoriser {
         val payee = PayeeNames.of(description)
         if (payee.isBlank()) return null
         return learned.entries.firstOrNull { (merchant, _) ->
-            PayeeNames.of(merchant).equals(payee, ignoreCase = true)
+            PayeeNames.of(merchant).equals(payee, ignoreCase = true) && sameSort(text, merchant)
         }?.value
     }
+
+    /**
+     * What the user filed each payee under, from [filed] with the commonest
+     * first: the commonest filing of a payee is the one that counts. A
+     * payment whose alert named nobody teaches nothing — "Card payment" filed
+     * as Groceries once isn't every nameless payment after it.
+     */
+    fun learnedFrom(filed: List<Pair<String, String>>): Map<String, String> {
+        val learned = LinkedHashMap<String, String>()
+        for ((description, category) in filed) {
+            val text = TransactionFingerprint.tidyPayee(description)
+            if (text.isNotBlank() && text !in NAMELESS && text !in learned) learned[text] = category
+        }
+        return learned
+    }
+
+    /** What a payment is called when its alert named nobody. */
+    private val NAMELESS = setOf("card payment", "money in")
+
+    /** One is the other with more on the end, by whole words unless a long name was cut short. */
+    private fun startsTheSame(a: String, b: String): Boolean {
+        val (short, long) = if (a.length <= b.length) a to b else b to a
+        return short == long || long.startsWith("$short ") || (short.length >= MIN_CUT_SHORT && long.startsWith(short))
+    }
+
+    /**
+     * True unless the built-in list knows the two for different things: Tesco
+     * is a food shop and Tesco Mobile a phone bill, Uber a taxi and Uber Eats
+     * a takeaway. What was filed for one says nothing about the other.
+     */
+    fun sameSort(a: String, b: String): Boolean {
+        fun sort(text: String) = ruleCategory(text)?.takeUnless { it in Refiling.VAGUE || it == PEOPLE_IN }
+        return sort(a) == sort(b)
+    }
+
+    private const val MIN_CUT_SHORT = 12
 
     /**
      * Whether [keyword] appears in [text] at the start of a word.
@@ -178,10 +214,10 @@ object MerchantCategoriser {
         // shop while Groceries came first.
         rule(
             "Fuel",
-            // "pump " alone too: alerts were cut to it once, before 2.17.
-            "pfs", "pay at pump", "pump ", "petrol", "filling station", "service station", "fuel",
+            "pfs", "pay at pump", "petrol", "filling station", "service station", "fuel",
             "shell", "bp ", "esso", "texaco", "gulf", "murco", "applegreen", "jet ",
             "eg on the move", "euro garages", "rontec", "mfg ", "motor fuel",
+            "instavolt", "gridserve", "pod point",
         ),
 
         // Not food, though they carry a supermarket's name: Asda's homeware
@@ -201,7 +237,7 @@ object MerchantCategoriser {
             // "spar" SPARE ROOM.
             "co op ", "coop ", "co operative", "iceland", "ocado", "farmfoods", "spar ", "budgens",
             "marks and spencer", "m and s", "m s simply food", "m s food", "booths", "costcutter", "nisa",
-            "costco", "makro", "bookers", "heron foods", "premier stores",
+            "costco", "makro", "bookers", "booker ", "hellofresh", "hello fresh", "gousto", "whole foods", "heron foods", "premier stores",
             "one stop", "mccoll", "londis", "premier store", "food warehouse",
             "grocer", "butcher", "greengrocer", "milk and more", "milkman",
         ),
@@ -215,13 +251,13 @@ object MerchantCategoriser {
         rule(
             "Coffee & snacks",
             "costa", "starbucks", "caffe nero", "greggs", "pret a manger", "pret ", "coffee", "tim hortons",
-            "krispy kreme", "bakery", "cafe", "subway",
+            "krispy kreme", "bakery", "cafe", "subway", "gails ", "food to go", "millies cookies",
         ),
         rule(
             "Takeaways",
             "deliveroo", "just eat", "justeat", "domino", "papa john", "takeaway", "chippy",
             "chip shop", "fish bar", "kebab", "mcdonald", "kfc", "burger king", "taco bell",
-            "wimpy", "five guys",
+            "wimpy", "five guys", "popeyes", "wingstop", "slim chickens", "too good to go",
         ),
         rule(
             "Eating out",
@@ -256,12 +292,13 @@ object MerchantCategoriser {
             "car finance", "motability", "vehicle finance", "black horse", "moneybarn",
             "advantage finance", "close brothers motor", "blue motor",
         ),
-        rule("Parking", "ringgo", "paybyphone", "parkingeye", "ncp ", "car park", "parking"),
+        rule("Parking", "ringgo", "justpark", "q park", "apcoa", "paybyphone", "parkingeye", "ncp ", "car park", "parking"),
         rule("Breakdown cover", "the aa", "aa membership", "rac ", "green flag", "breakdown"),
         rule(
             "Public transport",
             "trainline", "national rail", "tfl", "oyster", "stagecoach", "arriva",
-            "first bus", "lner", "avanti", "northern rail",
+            "first bus", "lner", "avanti", "northern rail", "transport for london", "scotrail",
+            "transpennine", "merseyrail", "great western railway",
         ),
         rule("Taxis", "uber", "bolt ", "taxi", "cabs ", "addison lee", "free now", "freenow"),
 
@@ -271,7 +308,7 @@ object MerchantCategoriser {
         rule("Council tax", "council tax", "council", "ncc collect", "cbc collect"),
         rule(
             "Energy",
-            "octopus energy", "british gas", "e on", "eon ", "edf", "ovo energy",
+            "octopus energy", "british gas", "e on", "eon ", "edf", "ovo energy", "scottishpower",
             "utility warehouse", "utilitywarehouse", "utility wareh",
             "scottish power", "bulb", "utilita", "sse ", "npower",
         ),
@@ -320,7 +357,7 @@ object MerchantCategoriser {
             "Subscriptions",
             "netflix", "spotify", "disney", "amazon prime", "prime video", "apple com bill",
             "itunes", "google play", "youtube", "audible", "xbox", "playstation",
-            "nintendo", "patreon", "dropbox", "adobe", "microsoft", "now tv",
+            "openai", "nintendo", "patreon", "dropbox", "adobe", "microsoft", "now tv",
         ),
         rule(
             "Days out",
@@ -367,6 +404,7 @@ object MerchantCategoriser {
             // websites
             "amzn", "amazon co uk", "amazon eu", "amazon marketplace", "aliexpress",
             "zalando", "boohoo", "pretty little thing", "prettylittlething", "wish com",
+            "uniqlo", "tgjones", "tg jones", "flying tiger", "vinted", "timpson",
             "littlewoods", "jd williams", "simply be", "studio retail", "notonthehighstreet",
             "bargain max", "onbuy", "wayfair", "lookfantastic", "cult beauty",
         ),
@@ -377,7 +415,7 @@ object MerchantCategoriser {
             "Dentist & opticians",
             "dentist", "dental", "orthodont", "specsavers", "vision express", "optician", "optical",
         ),
-        rule("Health", "boots", "superdrug", "bupa", "nuffield"),
+        rule("Health", "boots", "superdrug", "holland and barrett", "bupa", "nuffield"),
         rule(
             "Hair & beauty",
             "hairdresser", "barber", "hair salon", "hair studio", "nail bar", "beauty salon",
@@ -464,6 +502,23 @@ object MerchantCategoriser {
         ),
     )
 
+    /**
+     * Names too short or too ordinary to look for inside another: only a
+     * payment called exactly this, give or take a branch number. "Three" is
+     * the phone company; "Three Horseshoes" is a pub.
+     */
+    private val WHOLE_NAMES = mapOf(
+        // Alerts were cut to this once, before 2.17: "Tesco Pay at Pump".
+        "pump" to "Fuel",
+        "three" to "Mobile", "3 mobile" to "Mobile", "ee" to "Mobile",
+        "sky" to "Broadband", "bt" to "Broadband",
+        "ovo" to "Energy",
+        "premier" to "Groceries", "best one" to "Groceries",
+        "northern" to "Public transport", "vue" to "Days out",
+        "jd" to "Shopping", "mango" to "Shopping", "gap" to "Shopping",
+        "steam" to "Hobbies",
+    )
+
     /** Income is far less varied: a wage, a refund, or interest. */
     private val INCOME_RULES: List<Rule> = listOf(
         // Money coming back out of a saver is not income the household earned,
@@ -499,8 +554,13 @@ object MerchantCategoriser {
 
     /** The built-in list's answer alone: no learning, no person check. */
     fun ruleCategory(description: String, type: TransactionType = TransactionType.EXPENSE): String? {
-        val text = TransactionFingerprint.normaliseDescription(description)
+        val text = TransactionFingerprint.tidyPayee(description)
         if (text.isBlank()) return null
+        // Short names that mean something only when they're the whole of it.
+        if (type != TransactionType.INCOME) {
+            WHOLE_NAMES[text.split(' ').filterNot { word -> word.length > 1 && word.all { it.isDigit() } }.joinToString(" ")]
+                ?.let { return it }
+        }
         // A shop's own bank or card comes before the shop: paying the Tesco
         // Bank card isn't a food shop.
         if (type != TransactionType.INCOME && SHOP_BANK.containsMatchIn(text)) return "Credit & loans"
@@ -524,6 +584,8 @@ object MerchantCategoriser {
      * a sole trader carries a name too.
      */
     fun isMoneyWithAPerson(description: String, type: TransactionType): Boolean {
+        // "Money in", for an alert that named nobody, isn't somebody's name.
+        if (TransactionFingerprint.tidyPayee(description) in NAMELESS) return false
         if (!PayeeNames.isPersonName(PayeeNames.of(description))) return false
         // Pay comes by Bank Giro Credit or says it's pay: "BGC ACME HEALTH"
         // is an employer with a two-word name, not a person sending money.

@@ -600,8 +600,9 @@ class SpreadsheetImporter @Inject constructor(
         // it arrived. Learning from the app's own guesses kept every old
         // mistake alive: Tesco PFS filed as Groceries once was Groceries for
         // ever after, however the rules improved.
-        val learned = transactionDao.getUserFiledDescriptions(LEARNED_PAYEE_LIMIT)
-            .associate { TransactionFingerprint.normaliseDescription(it.description) to it.categoryName }
+        val learned = MerchantCategoriser.learnedFrom(
+            transactionDao.getUserFiledDescriptions(LEARNED_PAYEE_LIMIT).map { it.description to it.categoryName },
+        )
 
         return candidates.map { candidate ->
             if (!candidate.categoryName.isNullOrBlank()) return@map candidate
@@ -784,8 +785,12 @@ class SpreadsheetImporter @Inject constructor(
         val type = candidate.transactionType ?: TransactionType.EXPENSE
         // "Card spending" only says a card was used; the statement's fuller
         // reading can say what on, so it gives way like no category at all.
+        // So does the app's own guess from an alert, when the statement's
+        // wording says what the payment was and the alert's didn't.
+        val guessed = existing.source == RecordSource.LIVE && !existing.categoryByUser &&
+            !candidate.categoryName.isNullOrBlank() && candidate.categoryName !in VAGUE_CATEGORIES
         val keptCategory = existing.categoryId?.takeIf { id ->
-            categoryDao.getById(id)?.name !in VAGUE_CATEGORIES
+            !guessed && categoryDao.getById(id)?.name !in VAGUE_CATEGORIES
         }
         val categoryId = keptCategory ?: run {
             val (resolved, afterCategory) = resolveCategory(candidate.categoryName, type, running)

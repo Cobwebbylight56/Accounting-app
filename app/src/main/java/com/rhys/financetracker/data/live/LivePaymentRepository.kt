@@ -2,9 +2,9 @@ package com.rhys.financetracker.data.live
 
 import com.rhys.financetracker.core.money.Money
 import com.rhys.financetracker.data.importer.MerchantCategoriser
+import com.rhys.financetracker.data.importer.PayeeNames
 import com.rhys.financetracker.data.importer.Refiling
 import com.rhys.financetracker.data.importer.SpreadsheetImporter
-import com.rhys.financetracker.data.importer.TransactionFingerprint
 import com.rhys.financetracker.data.local.dao.AccountDao
 import com.rhys.financetracker.data.local.dao.CategoryDao
 import com.rhys.financetracker.data.local.dao.TransactionDao
@@ -187,6 +187,7 @@ class LivePaymentRepository @Inject constructor(
             if (app !in BankApps.ALSO_TOLD_BY_BANK && twin.app in BankApps.ALSO_TOLD_BY_BANK) {
                 transactionDao.moveLive(twin.hash, accountId, now)
             }
+            nameFrom(alert, twin, now)
             return alreadyIn()
         }
 
@@ -265,10 +266,7 @@ class LivePaymentRepository @Inject constructor(
             return alreadyIn()
         }
 
-        val learned = transactionDao.getUserFiledDescriptions(SpreadsheetImporter.LEARNED_PAYEE_LIMIT)
-            .filterNot { it.categoryName in Refiling.VAGUE }
-            .associate { TransactionFingerprint.normaliseDescription(it.description) to it.categoryName }
-        val categoryName = if (paidOff == null) MerchantCategoriser.categoryFor(alert.payee, alert.type, learned) else null
+        val categoryName = if (paidOff == null) categoryNameFor(alert) else null
         val categoryId = categoryName?.let { categoryIdFor(it, alert.type) }
 
         transactionDao.insert(
@@ -310,6 +308,33 @@ class LivePaymentRepository @Inject constructor(
             ),
         )
         return Outcome.ADDED
+    }
+
+    /** What [alert]'s payment is filed under: as the user files that payee, or as the built-in list does. */
+    private suspend fun categoryNameFor(alert: BankAlertParser.Alert): String? {
+        val learned = MerchantCategoriser.learnedFrom(
+            transactionDao.getUserFiledDescriptions(SpreadsheetImporter.LEARNED_PAYEE_LIMIT)
+                .filterNot { it.categoryName in Refiling.VAGUE }
+                .map { it.description to it.categoryName },
+        )
+        return MerchantCategoriser.categoryFor(alert.payee, alert.type, learned)
+            // "You sent £30 to Alex Smith": the name alone doesn't say it was
+            // sent rather than spent, but the alert did.
+            ?: MerchantCategoriser.PEOPLE_IN.takeIf { alert.sentToSomebody && PayeeNames.isPersonName(PayeeNames.of(alert.payee)) }
+    }
+
+    /**
+     * One tap is told by the bank and the wallet, and often only one of them
+     * names the shop. When the first to come didn't, the second gives the
+     * payment its name and category — unless the user has filed it already.
+     */
+    private suspend fun nameFrom(alert: BankAlertParser.Alert, twin: LiveTwins.Row, now: Long) {
+        if (BankAlertParser.isNameless(alert.payee) || !BankAlertParser.isNameless(twin.description)) return
+        if (now - twin.createdAt > LiveTwins.SAME_PAYMENT_MILLIS) return
+        val row = transactionDao.getById(twin.id) ?: return
+        if (row.type != alert.type || row.source != RecordSource.LIVE) return
+        val category = if (row.categoryByUser) null else categoryNameFor(alert)?.let { categoryIdFor(it, alert.type) }
+        transactionDao.update(row.copy(description = alert.payee, categoryId = category ?: row.categoryId, updatedAt = now))
     }
 
     /**

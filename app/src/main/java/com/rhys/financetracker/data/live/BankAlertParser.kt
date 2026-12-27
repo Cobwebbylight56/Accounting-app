@@ -36,6 +36,11 @@ object BankAlertParser {
          * which account it is; never who was paid.
          */
         val card: String? = null,
+        /**
+         * Money sent, transferred or on a standing order, rather than spent:
+         * with a person's name on it, it is money with that person.
+         */
+        val sentToSomebody: Boolean = false,
     )
 
     /**
@@ -47,8 +52,10 @@ object BankAlertParser {
      * them with an amount is a card payment unless it says otherwise.
      */
     fun parse(title: String?, text: String?, assumeSpending: Boolean = false): Alert? {
-        val body = text.orEmpty().trim()
-        val heading = title.orEmpty().trim()
+        // A curly apostrophe hid "couldn’t be taken": a payment that never went.
+        // A new line ends a name as a full stop does.
+        val body = straight(text).replace(NEW_LINES, ". ")
+        val heading = straight(title).replace(NEW_LINES, ". ")
         val all = listOf(heading, body).filter { it.isNotEmpty() }.joinToString(". ").replace(SPACES, " ")
         if (all.isEmpty()) return null
         val lower = all.lowercase()
@@ -56,7 +63,12 @@ object BankAlertParser {
 
         val amount = amountIn(all) ?: return null
         val type = directionOf(lower) ?: if (assumeSpending) TransactionType.EXPENSE else return null
-        val payee = payeeIn(body, type) ?: shopTitle(heading, assumeSpending) ?: payeeIn(all, type) ?: titleAsPayee(heading)
+        val payee = payeeIn(body, type, assumeSpending)
+            ?: shopTitle(heading, assumeSpending)
+            ?: (if (assumeSpending) nameBeforeAmount(body) else null)
+            ?: bodyAsPayee(heading, body)
+            ?: payeeIn(all, type, assumeSpending)
+            ?: titleAsPayee(heading)
             ?: if (type == TransactionType.INCOME) MONEY_IN_NAME else CARD_PAYMENT_NAME
         val ending = ENDING.find(all)?.groupValues?.get(1)
         // A wallet's card is how it was paid: never a card being paid off.
@@ -65,9 +77,37 @@ object BankAlertParser {
         val named = if (borrowing != null && payee in FALLBACK_NAMES) {
             (if (OVERPAY.containsMatchIn(lower)) "Overpayment to " else "Payment to ") + borrowing
         } else {
-            payee
+            saidWhat(payee, type, lower)
         }
-        return Alert(amount, type, named, ending, borrowing, card)
+        val sent = type == TransactionType.EXPENSE && SENT.containsMatchIn(lower)
+        return Alert(amount, type, named, ending, borrowing, card, sent)
+    }
+
+    private fun straight(text: String?) = text.orEmpty().replace('\u2019', '\'').replace('\u2018', '\'').trim()
+
+    /** True for the name given to a payment whose alert named nobody. */
+    fun isNameless(payee: String): Boolean = FALLBACK_NAMES.any { it.equals(payee.trim(), ignoreCase = true) }
+
+    /**
+     * [payee] with what a statement would say of it kept: cash out of a
+     * machine at Tesco isn't a food shop, and money back from ASOS is a
+     * refund. The name alone lost that.
+     */
+    private fun saidWhat(payee: String, type: TransactionType, lower: String): String {
+        val nameless = payee in FALLBACK_NAMES
+        fun with(what: String, joined: String) = when {
+            nameless -> what
+            what.lowercase().split(' ').first() in payee.lowercase() -> payee
+            else -> "$what $joined $payee"
+        }
+        return when {
+            type == TransactionType.EXPENSE && CASH_OUT.containsMatchIn(lower) && !OUT_OF_A_POT.containsMatchIn(lower) ->
+                if ("cash machine" in payee.lowercase()) "Cash withdrawal" else with("Cash withdrawal", "at")
+            type == TransactionType.EXPENSE && nameless && INTO_A_POT.containsMatchIn(lower) -> "Transfer to savings"
+            type == TransactionType.INCOME && REFUND.containsMatchIn(lower) -> with("Refund", "from")
+            type == TransactionType.INCOME && INTEREST.containsMatchIn(lower) -> with("Interest", "from")
+            else -> payee
+        }
     }
 
     /**
@@ -152,36 +192,55 @@ object BankAlertParser {
 
     /** Which way the money went, or null when the alert does not say. */
     internal fun directionOf(lower: String): TransactionType? = when {
+        // "You paid a £100 deposit to Haven": a deposit going out.
+        DEPOSIT_PAID.containsMatchIn(lower) -> TransactionType.EXPENSE
         MONEY_IN.any { it.containsMatchIn(lower) } -> TransactionType.INCOME
+        // A card's own word on being paid off.
+        CARD_THANKS.containsMatchIn(lower) -> TransactionType.INCOME
         MONEY_OUT.any { it.containsMatchIn(lower) } -> TransactionType.EXPENSE
         else -> null
     }
 
-    /** The name after "at", "to" or "from" — whichever fits the direction. */
-    private fun payeeIn(text: String, type: TransactionType): String? {
+    /**
+     * The name after "at", "to" or "from" — whichever fits the direction.
+     * "At" and "to" by which comes first: "to Greggs at Leeds Station" is
+     * Greggs. A wallet's "with" is always the card.
+     */
+    private fun payeeIn(text: String, type: TransactionType, wallet: Boolean): String? {
         if (type == TransactionType.INCOME) {
             // "H PAYNE paid you £20.00"
             PAID_YOU.find(text)?.let { match -> cleanPayee(match.groupValues[1].substringAfterLast(". "))?.let { return it } }
         }
-        val words = if (type == TransactionType.INCOME) listOf("from", "by") else listOf("at", "to", "with", "from")
+        val words = if (type == TransactionType.INCOME) listOf("from", "by") else {
+            listOfNotNull("at|(?<!thanks )(?<!thank you )to", "with".takeUnless { wallet }, "from")
+        }
         for (word in words) {
-            for (match in Regex("""\b$word\s+""", RegexOption.IGNORE_CASE).findAll(text)) {
-                cleanPayee(text.substring(match.range.last + 1))?.let { return it }
+            for (match in Regex("""\b(?:$word)\s+""", RegexOption.IGNORE_CASE).findAll(text)) {
+                cleanPayee(text.substring(match.range.last + 1), afterWith = word == "with")?.let { return it }
             }
         }
         return null
     }
 
     /** Up to the end of the name: a full stop, a comma, or words that start the next part. */
-    private fun cleanPayee(raw: String): String? {
+    private fun cleanPayee(raw: String, afterWith: Boolean = false): String? {
         var name = raw
         STOPS.forEach { stop -> stop.find(name)?.let { name = name.substring(0, it.range.first) } }
         name = name.trim().trimEnd('.', ',', '!', ':', ';', '-', '—').trim()
         if (name.isEmpty() || name.length > MAX_PAYEE) return null
         val lower = name.lowercase()
-        if (lower.startsWith("your ") || lower == "you" || lower == "your" || !lower.first().isLetter()) return null
+        if (lower.startsWith("your ") || lower == "you" || lower == "your" || !lower.first().isLetterOrDigit()) return null
+        // "at 10:23", "to 12 Dec", "to 1234": not a name, though "3 Mobile" is.
+        if (OPENS_WITH_A_NUMBER.containsMatchIn(lower)) return null
+        // "Tap to see details", "to view it in the app": nobody.
+        if (WHAT_TO_DO.containsMatchIn(lower)) return null
         // "with Visa •••• 1234", "with Apple Pay": how it was paid, not who to.
-        if (lower.split(' ').first() in HOW_PAID) return null
+        // After "at" or "to", only when it is nothing else: Card Factory, the
+        // Apple Store and Klarna are places money goes.
+        val words = lower.split(' ')
+        if (afterWith && words.first() in HOW_PAID) return null
+        if (words.all { (it in HOW_PAID && it !in PAID_THROUGH) || it == "pay" || it == "wallet" }) return null
+        if (words.size > 1 && words[0] in WALLETS && words[1] in setOf("pay", "wallet")) return null
         // "with Zopa Credit Card ••1486": a card, by its last four digits —
         // the card it was paid with, not the shop. Taken for the shop, it
         // made every Google Wallet tap on a Zopa card "paying Zopa off".
@@ -215,11 +274,47 @@ object BankAlertParser {
         if (title.isBlank() || title.length > MAX_PAYEE) return null
         val words = title.lowercase().split(Regex("""[^a-z0-9£]+""")).filter { it.isNotBlank() }
         if (words.isEmpty() || words.all { it in GENERIC_TITLE_WORDS || it.startsWith("£") }) return null
-        if (MONEY.containsMatchIn(title)) return null
-        return title.trim()
+        if (title.lowercase().trim() in BANK_TITLES) return null
+        // An amount or a card's digits: a sentence or the card, not the shop.
+        if (MONEY.containsMatchIn(title) || ENDING.containsMatchIn(title)) return null
+        return title.dropWhile { !it.isLetterOrDigit() }.trim().ifEmpty { null }
+    }
+
+    /** "Tesco Express £8.40 Visa ****1234", from a wallet: the name before the amount. */
+    private fun nameBeforeAmount(body: String): String? {
+        val before = MONEY.find(body)?.let { body.substring(0, it.range.first) }?.trim() ?: return null
+        if (before.isEmpty() || directionOf(before.lowercase()) != null || !before.first().isLetterOrDigit()) return null
+        return titleAsPayee(before)?.let { cleanPayee(it) }
+    }
+
+    /** "You've spent £8.40" over "Tesco Express": the amount in the title, the shop alone below. */
+    private fun bodyAsPayee(heading: String, body: String): String? {
+        if (!MONEY.containsMatchIn(heading) || MONEY.containsMatchIn(body)) return null
+        val lower = body.lowercase()
+        val words = lower.split(Regex("""[^a-z0-9]+""")).filter { it.isNotBlank() }
+        if (words.isEmpty() || words.size > MAX_BODY_NAME_WORDS || directionOf(lower) != null) return null
+        if (words.first() in OPENS_A_SENTENCE || words.first() in OPENS_A_HINT) return null
+        return titleAsPayee(body)?.let { cleanPayee(it) }
     }
 
     private val SPACES = Regex("""\s+""")
+    private val NEW_LINES = Regex("""\.?\s*[\r\n]+\s*""")
+
+    private const val MAX_BODY_NAME_WORDS = 5
+    private val OPENS_A_HINT = setOf("tap", "view", "see", "open", "check", "click", "more", "not", "if", "category", "today")
+
+    private val SENT = Regex("""\b(you(?:'ve| have)? (?:sent|transferred)|standing order|bank transfer|faster payment|transfer (?:of|to))\b""")
+    private val CASH_OUT = Regex("""\b(cash withdrawal|cash machine|withdrawn|withdrew|atm)\b""")
+    private val OUT_OF_A_POT = Regex("""\bfrom your (\w+ ){0,2}(savings|saver|isa|pot)\b""")
+    private val INTO_A_POT = Regex("""\b(to|into) your (\w+ ){0,2}(savings|saver|isa|pot)\b""")
+    private val REFUND = Regex("""\brefund(ed)?\b""")
+    private val INTEREST = Regex("""\binterest\b""")
+    private val DEPOSIT_PAID = Regex("""\b(paid|made) (a|your|the) (£[\d,.]+ )?deposit\b""")
+    private val CARD_THANKS = Regex("""^(capital one|zopa|barclaycard|vanquis|aqua|amex|american express)\b.*\bthank(s| you) for your payment\b""")
+    private val WHAT_TO_DO = Regex("""^(see|view|check|open|find|manage|read)( (details|more|it|your|all|the|this|in)\b|$)""")
+    private val OPENS_WITH_A_NUMBER = Regex(
+        """^(\d[\d\s:./-]*(am|pm)?$|\d{1,2}[:.]\d{2}\b|\d{1,2}\s?(am|pm)\b|\d+(\.\d+)?%|\d{1,2}(st|nd|rd|th)?\s+(of\s+)?(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec))""",
+    )
 
     /** £12.50, £1,250, GBP 12.50, 12.50 GBP. */
     private val MONEY = Regex("""£\s?(\d{1,3}(?:,\d{3})+(?:\.\d{1,2})?|\d+(?:\.\d{1,2})?)|\bGBP\s?(\d{1,3}(?:,\d{3})+(?:\.\d{1,2})?|\d+(?:\.\d{1,2})?)""")
@@ -260,11 +355,11 @@ object BankAlertParser {
 
     private val MONEY_IN = listOf(
         Regex("""\b(received|paid in|paid into|credited|money in|came in|deposit(ed)?|refund(ed)?|has arrived|added to your account)\b"""),
-        Regex("""\b(paid you|sent you)\b"""),
+        Regex("""\b(paid you|sent you|you(?:'ve| have)(?: just)? been paid)\b"""),
     )
 
     private val MONEY_OUT = listOf(
-        Regex("""\b(spent|spend|paid|payment|purchase|went out|gone out|left your account|debited|sent|taken|withdraw(al|n)?|cash machine|charged|transaction)\b"""),
+        Regex("""\b(spent|spend|paid|payment|purchase|went out|gone out|left your account|debited|sent|taken|withdraw(al|n)?|withdrew|you(?:'ve| have)? transferred|cash machine|charged|transaction)\b"""),
         // Confirmations from shops and payment apps, and overpayments.
         Regex("""\b(order|ordered|bought|booked|booking|receipt|overpa(y|id|yment|yments))\b"""),
     )
@@ -285,10 +380,14 @@ object BankAlertParser {
         "your", "klarna", "clearpay", "paypal", "amex", "maestro",
     )
 
+    /** How something can be paid, and somewhere money can go too. */
+    private val PAID_THROUGH = setOf("klarna", "clearpay", "paypal")
+    private val WALLETS = setOf("apple", "google", "samsung")
+
     /** Where a payee's name ends. */
     private val STOPS = listOf(
-        Regex("""[.,;!](\s|$)"""),
-        Regex("""\s(on|using|with|from your|to your|via|by card|by contactless|for £|was|has|have|is)\b.*""", RegexOption.IGNORE_CASE),
+        Regex("""(?:[.,;]|(?<!\byo)!)(\s|$)""", RegexOption.IGNORE_CASE),
+        Regex("""\s(on(?!\s+(the move|trent|avon|thames|tees|tyne|sea)\b)|and (you )?(earned|saved)|today|yesterday|just now|using|with|from your|to your|via|by card|by contactless|for £|was|has|have|is)\b.*""", RegexOption.IGNORE_CASE),
         Regex("""\s(card|account)\s+ending\b.*""", RegexOption.IGNORE_CASE),
         Regex("""\s£.*"""),
         Regex("""\sat\s+\d.*"""),
@@ -308,7 +407,13 @@ object BankAlertParser {
         "nationwide", "lloyds", "halifax", "barclays", "hsbc", "natwest", "santander", "monzo", "starling",
         "revolut", "chase", "bank", "banking", "received", "sent", "contactless", "online",
         "order", "orders", "confirmed", "placed", "thanks", "thank", "receipt", "booking", "update",
-        "google", "wallet", "samsung", "pay", "gpay",
+        "google", "wallet", "samsung", "pay", "gpay", "ve", "been", "paid", "complete",
+    )
+
+    /** Titles that are only the bank's name, where no one word of it says so. */
+    private val BANK_TITLES = setOf(
+        "hsbc uk", "first direct", "rbs", "royal bank of scotland", "tsb", "zopa", "zopa bank", "capital one",
+        "virgin money", "metro bank", "co-operative bank", "tesco bank", "american express", "amex", "barclaycard",
     )
 
     /** First words of a title that tells of a payment, rather than naming who it was with. */

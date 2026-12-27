@@ -15,7 +15,7 @@ object PayeeNames {
 
     /** A tidy name, or blank when nothing but paperwork was left. */
     fun of(description: String): String =
-        TransactionFingerprint.normaliseDescription(description)
+        TransactionFingerprint.tidyPayee(description)
             .split(' ')
             .filter { word -> word.isNotBlank() && word.none { it.isDigit() } && word !in NOISE }
             .take(3)
