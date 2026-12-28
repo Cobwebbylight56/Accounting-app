@@ -152,7 +152,7 @@ class KeepRightTest {
         assertEquals("shopping stays shopping", TransactionType.EXPENSE, row(shop).type)
         assertFalse(row(instalment).isArchived)
         assertEquals(500_000L - 22_201 - 600 - 2_499 - 2_499, db.accountDao().getBalanceAsOf(current, day(12, 28)))
-        assertTrue(db.accountDao().getBalanceAsOf(car, day(12, 28)) >= -500_000L)
+        assertTrue(db.accountDao().getBalanceAsOf(car, day(12, 28))!! >= -500_000L)
 
         val before = db.transactionDao().getAll()
         val rules = db.recurringRuleDao().getAll()
