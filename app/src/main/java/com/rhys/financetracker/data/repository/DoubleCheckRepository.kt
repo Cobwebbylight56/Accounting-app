@@ -86,6 +86,7 @@ class DoubleCheckRepository @Inject constructor(
             val right = settingsRepository.doubleCheckRight.first()
             val rules = database.recurringRuleDao().getAllActive()
             val names = everyAccount.associate { it.id to it.name }
+            val byId = everyAccount.associateBy { it.id }
             val report = DoubleCheck.check(
                 accounts = theirs,
                 rows = counted,
@@ -96,7 +97,7 @@ class DoubleCheckRepository @Inject constructor(
                 today = today,
                 lines = database.importBatchDao().getAllLines(),
                 putAway = putAway,
-                maybeBills = BillsTold.plan(counted, rules, names, saidRight(right), today).maybes,
+                maybeBills = BillsTold.plan(counted, rules, byId, saidRight(right), today).maybes,
             )
             PersonDoubleCheck(
                 personName = person.name,
@@ -160,7 +161,9 @@ class DoubleCheckRepository @Inject constructor(
                 away.before.forEach { row ->
                     val now = database.transactionDao().getById(row.id) ?: return@forEach
                     if (now.updatedAt == away.at) {
-                        database.transactionDao().update(row)
+                        // Put back by a person: the background check leaves it be from now on.
+                        val back = if (row.id in away.extras && BillsTold.isGuess(row)) BillsTold.saidRight(row, Instant.now().toEpochMilli()) else row
+                        database.transactionDao().update(back)
                     } else if (row.id in away.extras) {
                         database.transactionDao().setArchived(row.id, false, Instant.now().toEpochMilli())
                     }
@@ -210,6 +213,15 @@ class DoubleCheckRepository @Inject constructor(
             settingsRepository.markStatementGapsOk(finding.months.map { StatementGaps.key(finding.accountId, it) })
         } else {
             settingsRepository.markDoubleCheckRight(finding.key)
+            // Said on the payment too, where the other phone sees it.
+            val said = when (finding) {
+                is DoubleCheck.NotOnStatement -> listOf(finding.payment)
+                is DoubleCheck.Doubled -> listOf(finding.keep, finding.extra)
+                else -> emptyList()
+            }
+            said.filter(BillsTold::isGuess).forEach { row ->
+                database.transactionDao().getById(row.id)?.let { database.transactionDao().update(BillsTold.saidRight(it, Instant.now().toEpochMilli())) }
+            }
         }
     }
 

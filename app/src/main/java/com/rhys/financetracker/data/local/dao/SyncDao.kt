@@ -17,4 +17,8 @@ interface SyncDao {
     /** Pauses or resumes the triggers' own stamping: see SyncStateEntity. */
     @Query("UPDATE sync_state SET applying = :applying WHERE id = 1")
     suspend fun setApplying(applying: Boolean)
+
+    /** Marks what follows as the app's own doing, or as people's again: see byItself. */
+    @Query("UPDATE sync_state SET applying = CASE WHEN :on THEN 3 ELSE 0 END WHERE id = 1 AND applying IN (0, 3)")
+    suspend fun setByItself(on: Boolean)
 }

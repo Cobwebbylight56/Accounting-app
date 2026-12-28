@@ -200,7 +200,10 @@ private fun LineRow(line: StatementLineEntity, payment: Long?, onOpenPayment: (L
 private fun openStatement(context: Context, file: File): Boolean {
     val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
     val type = MimeTypeMap.getSingleton().getMimeTypeFromExtension(file.extension) ?: "text/plain"
-    val open = Intent(Intent.ACTION_VIEW).setDataAndType(uri, type).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    val open = Intent(Intent.ACTION_VIEW).setDataAndType(uri, type)
+        // Apart from this app, so it can't be come back to past the lock, and
+        // not left showing among recent apps.
+        .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_EXCLUDE_FROM_RECENTS)
     return try {
         context.startActivity(open)
         true

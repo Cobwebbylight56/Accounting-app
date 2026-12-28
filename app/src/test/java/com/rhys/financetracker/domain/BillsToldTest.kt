@@ -1,7 +1,9 @@
 package com.rhys.financetracker.domain
 
+import com.rhys.financetracker.data.local.entity.AccountEntity
 import com.rhys.financetracker.data.local.entity.RecurringRuleEntity
 import com.rhys.financetracker.data.local.entity.TransactionEntity
+import com.rhys.financetracker.domain.model.AccountType
 import com.rhys.financetracker.domain.model.Frequency
 import com.rhys.financetracker.domain.model.RecordSource
 import com.rhys.financetracker.domain.model.TransactionType
@@ -15,7 +17,10 @@ import org.junit.Test
 /** When a bill the app added gives way to the bank's own payment, and when it doesn't. */
 class BillsToldTest {
 
-    private val names = mapOf(1L to "Current account", 5L to "car", 6L to "Zopa", 7L to "Moneybox LISA", 8L to "Personal loan")
+    private val accounts = listOf(
+        Triple(1L, "Current account", AccountType.CURRENT), Triple(5L, "car", AccountType.LOAN), Triple(6L, "Zopa", AccountType.CREDIT_CARD),
+        Triple(7L, "Moneybox LISA", AccountType.SAVINGS), Triple(8L, "Personal loan", AccountType.LOAN), Triple(9L, "Klarna", AccountType.PAY_LATER),
+    ).associate { (id, name, type) -> id to AccountEntity(id = id, name = name, type = type, personId = null, colorHex = "#000000") }
     private var nextId = 0L
 
     private fun day(month: Int, day: Int) = LocalDate.of(2026, month, day)
@@ -37,7 +42,7 @@ class BillsToldTest {
     )
 
     private fun plan(rules: List<RecurringRuleEntity>, vararg rows: TransactionEntity, on: LocalDate = day(12, 28), keep: Set<String> = emptySet()) =
-        BillsTold.plan(rows.toList(), rules, names, keep, on)
+        BillsTold.plan(rows.toList(), rules, accounts, keep, on)
 
     private fun BillsTold.Result.pairs() = joins.map { it.guess.date to it.bank.date }
 
@@ -47,7 +52,7 @@ class BillsToldTest {
     fun `the loan set up for the 1st and taken on the 18th is that one payment`() {
         val december = guess(car, day(12, 1))
         assertEquals(listOf(day(12, 1) to day(12, 18)), plan(listOf(car), december, bank(day(12, 18), "NBS PERSONAL LOAN", 22_201, to = 5)).pairs())
-        // The bank doesn't always say where it went: the amount to the penny does.
+        // The bank doesn't always say where it went: a loan, to the penny, is the loan.
         assertEquals(1, plan(listOf(car), december, bank(day(12, 18), "NBS PERSONAL LOAN", 22_201)).joins.size)
         // Not next month's, though the 1st of January is nearer.
         assertEquals(
@@ -111,5 +116,38 @@ class BillsToldTest {
         assertNull("a month between them", BillsTold.realDay(car, listOf(bank(day(10, 18), "CAR", 22_201), december)))
         assertNull("near enough its day", BillsTold.realDay(car, listOf(bank(day(11, 3), "CAR", 1), bank(day(12, 1), "CAR", 1))))
         assertNull("the 31st is next to the 1st", BillsTold.realDay(car, listOf(bank(day(7, 31), "CAR", 1), bank(day(8, 31), "CAR", 1))))
+    }
+
+    @Test
+    fun `the same odd amount in a shop is a shop, and a person is asked`() {
+        val klarna = rule(6, "Klarna", 2_499, to = 9)
+        val result = plan(listOf(klarna), guess(klarna, day(12, 1)), bank(day(12, 10), "AMAZON MKTPLACE", 2_499))
+        assertTrue(result.joins.isEmpty())
+        assertEquals(1, result.maybes.size)
+        assertTrue(plan(listOf(car), guess(car, day(12, 1)), bank(day(12, 18), "LEEDS CYCLES", 22_201)).joins.isEmpty())
+    }
+
+    @Test
+    fun `said to be right, it's no guess on either phone`() {
+        val made = guess(car, day(12, 1))
+        val said = BillsTold.saidRight(made, now = 5)
+        assertTrue(BillsTold.isGuess(made) && !BillsTold.isGuess(said))
+        assertEquals("once is enough", said, BillsTold.saidRight(said, now = 9))
+    }
+
+    @Test
+    fun `moving to its real day, a bill only leaves behind what will be added again`() {
+        val rows = (3..12).map { guess(car, day(it, 1)) }
+        // Next goes out on 18 December: that takes 1 December's place, and no other's.
+        assertEquals(listOf(day(12, 1)), BillsTold.leftBehind(car, rows, after = day(2, 18), next = day(12, 18)).map { it.date })
+        assertEquals(listOf(day(11, 1), day(12, 1)), BillsTold.leftBehind(car, rows, after = day(2, 18), next = day(11, 18)).map { it.date })
+    }
+
+    @Test
+    fun `a day set by hand stands until the bank says otherwise twice since`() {
+        val november = bank(day(11, 18), "CAR", 22_201)
+        val december = bank(day(12, 18), "CAR", 22_201)
+        val since = java.time.ZonedDateTime.of(2026, 12, 20, 12, 0, 0, 0, java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
+        assertNull(BillsTold.realDay(car.copy(changedAt = since), listOf(november, december)))
     }
 }

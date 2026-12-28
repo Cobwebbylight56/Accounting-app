@@ -980,8 +980,17 @@ interface TransactionDao {
         personIds: List<Long>,
     ): Flow<List<PayeeEntry>>
 
-    /** Files several entries under one category at once, as the app's own choice. */
-    @Query("UPDATE transactions SET category_id = :categoryId, category_by_user = 0, updated_at = :updatedAt WHERE id IN (:ids)")
+    /**
+     * Files several entries under one category at once, as the app's own
+     * choice. A bill the app added stays as it was added: see BillsTold.isGuess.
+     */
+    @Query(
+        """
+        UPDATE transactions SET category_id = :categoryId, category_by_user = 0,
+            updated_at = CASE WHEN created_at = updated_at AND recurring_rule_id IS NOT NULL AND import_hash IS NULL THEN updated_at ELSE :updatedAt END
+        WHERE id IN (:ids)
+        """,
+    )
     suspend fun setCategory(ids: List<Long>, categoryId: Long, updatedAt: Long)
 
     /** Files several entries under one category at once, as the user's choice. */
@@ -1055,6 +1064,7 @@ interface TransactionDao {
         LEFT JOIN categories c ON c.id = t.category_id
         WHERE t.is_archived = 0 AND t.account_id = :accountId AND t.type IN ('INCOME', 'EXPENSE')
           AND (t.category_id IS NULL OR c.kind = 'SAVING' OR c.name IN (:loose))
+          AND NOT (t.category_by_user = 1 AND IFNULL(c.kind, '') <> 'SAVING')
         ORDER BY t.date ASC
         """,
     )
@@ -1184,7 +1194,8 @@ interface TransactionDao {
      */
     @Query(
         """
-        UPDATE transactions SET category_id = :savingsCategoryId, updated_at = :updatedAt
+        UPDATE transactions SET category_id = :savingsCategoryId,
+            updated_at = CASE WHEN created_at = updated_at AND recurring_rule_id IS NOT NULL AND import_hash IS NULL THEN updated_at ELSE :updatedAt END
         WHERE account_id = :accountId
           AND type IN ('INCOME', 'EXPENSE')
           AND category_by_user = 0
@@ -1337,6 +1348,15 @@ interface TransactionDao {
         """,
     )
     suspend fun putAwayWithNote(note: String): List<TransactionEntity>
+
+    /** Bills the app added and then put away saying [note]. */
+    @Query(
+        """
+        SELECT * FROM transactions
+        WHERE is_archived = 1 AND recurring_rule_id IS NOT NULL AND source = 'MANUAL' AND notes LIKE '%' || :note || '%'
+        """,
+    )
+    suspend fun billsPutAway(note: String): List<TransactionEntity>
 
     @Query("DELETE FROM transactions")
     suspend fun deleteAll()

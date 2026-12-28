@@ -243,7 +243,7 @@ class BackupManager @Inject constructor(
             if (!unfinishedFile().exists() || !canUndoRestore()) {
                 safetyFile().writeText(buildBackupJson().toString(), Charsets.UTF_8)
             }
-            restoreJson(json).also { unfinishedFile().createNewFile() }
+            restoreJson(json, anotherPhones = true).also { unfinishedFile().createNewFile() }
         }
     }
 
@@ -288,7 +288,8 @@ class BackupManager @Inject constructor(
 
     private fun safetyFile() = java.io.File(context.filesDir, "before-restore.json")
 
-    private suspend fun restoreJson(json: JSONObject): RestoreResult {
+    /** [anotherPhones]: [json] is another phone's, where the same number and name can be a different account. */
+    private suspend fun restoreJson(json: JSONObject, anotherPhones: Boolean = false): RestoreResult {
             val formatVersion = json.optInt(BackupFormat.KEY_FORMAT_VERSION, 0)
             if (formatVersion > BackupFormat.FORMAT_VERSION) {
                 error(
@@ -392,6 +393,7 @@ class BackupManager @Inject constructor(
             // What isn't in a backup — receipts, import history, receipt items
             // learned — kept wherever what it belongs to comes back the same.
             val accountsBefore = database.accountDao().getAll().associate { it.id to (it.name to it.personId) }
+            val uidsBefore = database.accountDao().getAll().associate { it.id to it.uid }
             val paymentsBefore = database.transactionDao().getAll().associate { it.id to (it.amountMinor to it.date) }
             val categoriesBefore = database.categoryDao().getAll().associate { it.id to it.name }
             val receiptsBefore = database.receiptDao().getAll()
@@ -440,7 +442,9 @@ class BackupManager @Inject constructor(
                 database.budgetDao().insertShares(budgetShares)
 
                 val samePayment = transactions.filter { paymentsBefore[it.id] == (it.amountMinor to it.date) }.map { it.id }.toSet()
-                val sameAccount = accounts.filter { accountsBefore[it.id] == (it.name to it.personId) }.map { it.id }.toSet()
+                val sameAccount = accounts
+                    .filter { if (anotherPhones) uidsBefore[it.id] == it.uid else accountsBefore[it.id] == (it.name to it.personId) }
+                    .map { it.id }.toSet()
                 val sameCategory = categories.filter { categoriesBefore[it.id] == it.name }.map { it.id }.toSet()
                 database.receiptDao().insertAll(receiptsBefore.filter { it.transactionId in samePayment })
                 val batches = batchesBefore.filter { it.accountId in sameAccount }

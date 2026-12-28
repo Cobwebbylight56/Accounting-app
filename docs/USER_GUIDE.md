@@ -146,7 +146,8 @@ in the app.
 ## Your data and privacy
 
 **Settings → Clear all data** removes everything the app holds about you —
-payments, accounts, people, the budget, the cash pot, receipts, the alerts
+payments, accounts, people, the budget, the cash pot, receipts, the
+statements kept, the alerts
 log, card endings, reports, exported files waiting to be shared, the copy
 kept to undo a restore and the Ask Claude conversation — keeping only how the
 app looks and locks. Backup files you've saved elsewhere aren't touched, and
@@ -744,8 +745,11 @@ statement on its account's page to see its lines, each ticked off or marked
 
 Statements imported before 2.18 weren't kept. Import each of them again,
 once: the button says **Keep it**, nothing goes in twice, and its lines are
-checked from then on. The files stay on this phone; they aren't in a backup,
-and Two phones doesn't send them.
+checked from then on. The files stay on this phone, in the app's own storage;
+**Open the file** hands that one to the app you view it in. They aren't in a
+backup, Two phones doesn't send them, and a restore that replaces an account
+removes its statements, which undoing the restore can't bring back: import
+them again.
 
 **By itself.** The check runs in the background too, after a statement or a
 bank alert comes in, when the app opens and once a day. **Needs a look** says
@@ -1620,8 +1624,9 @@ teaching it a few payees.
 category **you** set — by editing it, filing a payee when sorting payments or on the
 People page, typing it in, or in your own spreadsheet. You never see this
 mark, but the app never moves those payments. Everything else it filed by
-itself is re-sorted automatically: when an update teaches it more shops, the
-first time you open the app afterwards, and whenever you run Sort everything.
+itself is re-sorted automatically: everything above runs in the background after a
+statement or a bank alert comes in, when you open the app, and once a day. The
+button is there for when you'd rather not wait.
 Home then shows **Payments re-sorted**, saying how many moved and the biggest
 moves ("Tesco Pfs → Fuel"). **OK** clears the note; **Put them back** returns
 them to where they were and leaves them there for good.

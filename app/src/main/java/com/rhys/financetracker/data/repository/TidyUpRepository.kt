@@ -17,6 +17,7 @@ import com.rhys.financetracker.data.local.seed.DefaultData
 import com.rhys.financetracker.domain.model.CategoryKind
 import com.rhys.financetracker.domain.model.Holding
 import com.rhys.financetracker.domain.model.TransactionType
+import com.rhys.financetracker.domain.report.BillsTold
 import java.time.Instant
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -117,7 +118,12 @@ class TidyUpRepository @Inject constructor(
     private val personDao: PersonDao,
 ) {
 
-    suspend fun sortEverything(): TidyUpResult {
+    /**
+     * @param setUpBills whether regular payments found are set up as bills:
+     *   when asked to, but not in the background, where one deleted or put
+     *   away would come back by itself.
+     */
+    suspend fun sortEverything(setUpBills: Boolean = true): TidyUpResult {
         val payRises = incomeRepository.applyDue()
         // Cards first, so they're counted as what they are and not as "older mistakes".
         val cardPayments = runCatching { repairs.putCardPaymentsOnCards(since = java.time.LocalDate.of(EARLIEST_YEAR, 1, 1)) }
@@ -139,7 +145,7 @@ class TidyUpRepository @Inject constructor(
         // Remembered, so Needs a look offers "Put them back" after a run you
         // started too — not only after the automatic one.
         val refiled = resort(remember = true, alsoNote = turned) + turned
-        val bills = addStillPaidBills()
+        val bills = if (setUpBills) addStillPaidBills() else emptyList()
 
         val cleared = accountRepository.archivePaidOffLoans(
             accountDao.observeActiveWithBalances().first(),
@@ -466,7 +472,13 @@ class TidyUpRepository @Inject constructor(
          */
         fun asTransfer(row: TransactionEntity, otherId: Long, now: Long): TransactionEntity =
             if (row.type == TransactionType.EXPENSE) {
-                row.copy(type = TransactionType.TRANSFER, transferAccountId = otherId, categoryId = null, updatedAt = now)
+                row.copy(
+                    type = TransactionType.TRANSFER,
+                    transferAccountId = otherId,
+                    categoryId = null,
+                    // A bill the app added stays as it was added: see BillsTold.isGuess.
+                    updatedAt = if (BillsTold.isGuess(row)) row.updatedAt else now,
+                )
             } else {
                 row.copy(
                     type = TransactionType.TRANSFER,

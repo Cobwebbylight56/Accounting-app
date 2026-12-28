@@ -101,23 +101,23 @@ class BankToldRepository @Inject constructor(
             val transactions = database.transactionDao()
             val rows = transactions.getAll().filter { !it.isArchived }
             val rules = database.recurringRuleDao().getAllActive()
-            val names = database.accountDao().getAll().associate { it.id to it.name }
-            val joins = BillsTold.plan(rows, rules, names, right, today).joins.filter { isBare(it.guess) }
+            val accounts = database.accountDao().getAll().associateBy { it.id }
+            val joins = BillsTold.plan(rows, rules, accounts, right, today).joins.filter { isBare(it.guess) }
             val now = Instant.now().toEpochMilli()
 
             val told = joins.associate { it.bank.id to joined(it, now) }
             told.values.forEach { transactions.update(it) }
             val after = rows.map { told[it.id] ?: it }
 
-            // The day first, and then what it leaves behind: on the other
-            // phone the newer of the two is the one that stands.
-            val left = mutableListOf<TransactionEntity>()
+            val left = mutableListOf<Pair<TransactionEntity, LocalDate>>()
+            val gave = joins.map { it.guess.id }.toSet()
             for (rule in rules) {
                 val theirs = after.filter { it.recurringRuleId == rule.id && it.accountId == rule.accountId && BillsTold.isTold(it) }
                 val day = BillsTold.realDay(rule, theirs) ?: continue
                 val last = theirs.maxOf { it.date }
-                val early = after.filter { it.recurringRuleId == rule.id && BillsTold.isGuess(it) && it.uid !in right && BillsTold.dueOf(it) > last && isBare(it) }
                 val planned = RegularSchedule.plan(rule, paid = last, day = day, today = today, doneUpTo = last)
+                val early = BillsTold.leftBehind(rule, after, after = last, next = planned.nextDueDate)
+                    .filter { it.id !in gave && it.uid !in right && isBare(it) }
                 database.recurringRuleDao().update(
                     planned.copy(
                         occurrencesGenerated = (rule.occurrencesGenerated - early.size).coerceAtLeast(0),
@@ -125,17 +125,19 @@ class BankToldRepository @Inject constructor(
                         updatedAt = now,
                     ),
                 )
-                left += early
+                left += early.map { it to planned.nextDueDate }
             }
 
-            val gone = joins.map { it.guess to "Put away: the bank's own is \"${it.bank.description}\", ${DateUtils.format(it.bank.date)}." } +
-                left.filter { row -> joins.none { it.guess.id == row.id } }.map { it to "Put away: this goes out on another day, and is added then." }
+            val gone = joins.map { it.guess to "${BillsTold.GAVE_WAY} \"${it.bank.description}\", ${DateUtils.format(it.bank.date)}." } +
+                left.map { (row, next) -> row to "Put away: this goes out on another day now, next on ${DateUtils.format(next)}." }
             gone.forEach { (row, why) ->
                 transactions.update(row.copy(isArchived = true, notes = listOfNotNull(row.notes, why).joinToString(" "), updatedAt = now))
             }
             joins.map { join ->
                 join.guess.id to "${join.guess.description} ${Money.format(join.guess.amountMinor)} on ${DateUtils.formatShort(join.guess.date)} was " +
                     "${join.bank.description} ${Money.format(join.bank.amountMinor)} on ${DateUtils.formatShort(join.bank.date)}"
+            } + left.map { (row, next) ->
+                row.id to "${row.description} ${Money.format(row.amountMinor)} on ${DateUtils.formatShort(row.date)} moved to its real day, next on ${DateUtils.formatShort(next)}"
             }
         }
         settingsRepository.noteKeptRight(given)

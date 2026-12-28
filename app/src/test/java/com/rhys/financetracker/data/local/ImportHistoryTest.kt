@@ -89,7 +89,7 @@ class ImportHistoryTest {
             lastDate = LocalDate.of(2026, 1, 31),
             balanceBefore = 10_000L to LocalDate.of(2026, 1, 1),
             balanceAfter = 6_500L to LocalDate.of(2026, 1, 31),
-        )
+        ).batchId
         val listed = history.observeForAccount(accountId).first().single()
         assertEquals(2, listed.remainingRows)
         assertEquals("January.pdf", listed.batch.fileName)
@@ -126,7 +126,7 @@ class ImportHistoryTest {
         val batchId = history.record(
             accountId, "Jan.pdf", emptyList(), 1, null, null,
             0L to LocalDate.of(2026, 1, 1), 300L to LocalDate.of(2026, 1, 31),
-        )
+        ).batchId
         // A later statement moved it on.
         db.accountDao().setBalanceAsOf(accountId, 900L, LocalDate.of(2026, 2, 28), 0L)
 
@@ -149,14 +149,14 @@ class ImportHistoryTest {
         val first = LocalDate.of(2026, 3, 1)
         val last = LocalDate.of(2026, 3, 31)
         // Imported by an earlier version: what it added, and nothing of what it said.
-        val old = history.record(accountId, "March.pdf", listOf(payment), 0, first, last, null, null)
+        val old = history.record(accountId, "March.pdf", listOf(payment), 0, first, last, null, null).batchId
         assertTrue(history.linesOf(old).isEmpty())
 
         val file = java.io.File(context.cacheDir, "March.pdf").apply { writeText("the statement") }
         val kept = store.keep(android.net.Uri.fromFile(file), "March.pdf")!!
         val lines = listOf(ImportHistoryRepository.Line(LocalDate.of(2026, 3, 2), 450, false, "COSTA", 9_550))
         val again = history.record(accountId, "March.pdf", emptyList(), 0, first, last, null, null, lines, kept)
-        assertEquals("with the import already listed", old, again)
+        assertEquals("with the import already listed, and not one to undo", ImportHistoryRepository.Recorded(old, isNew = false), again)
         assertEquals(1, history.observeForAccount(accountId).first().single().lineCount)
         assertEquals("the statement", history.fileOf(history.get(old)!!)!!.readText())
 

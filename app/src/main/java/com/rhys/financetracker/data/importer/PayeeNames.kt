@@ -43,7 +43,7 @@ object PayeeNames {
     }
 
     /** Words that are never part of a person's name. */
-    private val NOT_A_NAME = setOf(
+    internal val NOT_A_NAME = setOf(
         "paypal", "ltd", "limited", "plc", "llp", "inc", "co", "uk", "services", "service", "shop",
         "store", "stores", "finance", "insurance", "energy", "council", "club", "group", "trading",
         "centre", "center", "school", "college", "pharmacy", "garage", "motors", "cars", "taxi",
@@ -63,15 +63,18 @@ object PayeeNames {
      * than a business's: a few plain words, none of them a business word,
      * and not a shop or service the app knows by name. PayPal, "Tesco
      * Stores" and "Sky Digital" are not people; "J Smith" and "Hannah" are.
+     *
+     * @param toAName the name came from a bank transfer to somebody, where
+     *   "Zara Khan" is a person though Zara is a shop.
      */
-    fun isPersonName(name: String): Boolean {
+    fun isPersonName(name: String, toAName: Boolean = false): Boolean {
         val words = name.lowercase().split(' ').filter { it.isNotBlank() }
         if (words.isEmpty() || words.size > 4) return false
         if (words.any { word -> word.any { !it.isLetter() && it != '\'' && it != '-' } }) return false
         if (words.any { it in NOT_A_NAME }) return false
         if (words.none { it.length >= 2 }) return false
         // The list alone: asking categoryFor would ask this again.
-        return MerchantCategoriser.ruleCategory(name) == null
+        return MerchantCategoriser.ruleCategory(name, toAName = toAName) == null
     }
 
     /**

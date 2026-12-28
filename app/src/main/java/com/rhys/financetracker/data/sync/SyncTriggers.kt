@@ -63,14 +63,24 @@ object SyncTriggers {
 
     /**
      * Whether a trigger should act: 0 is ordinary use, 1 a merge (see
-     * withoutTracking), 2 a trigger already at work. Android's SQLite lets a
+     * withoutTracking), 3 the app sorting by itself (see byItself), and ten
+     * more than either a trigger already at work. Android's SQLite lets a
      * trigger set itself off again, so each trigger says it's at work while
      * it stamps a row, and the stamping doesn't set it off a second time.
      */
-    private const val TRACKING = "IFNULL((SELECT applying FROM sync_state WHERE id = 1), 0) = 0"
+    private const val APPLYING = "IFNULL((SELECT applying FROM sync_state WHERE id = 1), 0)"
+    private const val TRACKING = "$APPLYING IN (0, 3)"
 
-    private const val BUSY = "UPDATE `sync_state` SET `applying` = 2 WHERE `id` = 1; "
-    private const val DONE = "UPDATE `sync_state` SET `applying` = 0 WHERE `id` = 1; "
+    private const val BUSY = "UPDATE `sync_state` SET `applying` = `applying` + 10 WHERE `id` = 1; "
+    private const val DONE = "UPDATE `sync_state` SET `applying` = `applying` - 10 WHERE `id` = 1; "
+
+    /**
+     * When a change counts as made: now, and later than the row's date
+     * [before] even when that came from a phone whose clock is ahead. One the
+     * app made by itself is only a moment after what it changed, so that
+     * whatever a person did on the other phone since stands over it.
+     */
+    private fun changedNow(before: String) = "CASE WHEN $APPLYING = 13 THEN $before + 1 ELSE MAX($NOW, $before + 1) END"
 
     /** Makes the triggers and the state row, afresh, so a changed definition replaces the old one. Safe on every open. */
     fun install(db: SupportSQLiteDatabase) {
@@ -117,8 +127,7 @@ object SyncTriggers {
             trigger(
                 "sync_${table}_update", "AFTER UPDATE ON `$table`",
                 "UPDATE `$table` SET " +
-                    // Later than it was, even when that date came from a phone whose clock is ahead.
-                    "`changed_at` = CASE WHEN $changed THEN MAX($NOW, OLD.`changed_at` + 1) ELSE OLD.`changed_at` END, " +
+                    "`changed_at` = CASE WHEN $changed THEN ${changedNow("OLD.`changed_at`")} ELSE OLD.`changed_at` END, " +
                     "`uid` = CASE WHEN OLD.`uid` <> '' THEN OLD.`uid` ELSE NEW.`uid` END " +
                     "WHERE rowid = NEW.rowid; ",
                 only = "$changed OR OLD.`uid` IS NOT NEW.`uid` OR OLD.`changed_at` IS NOT NEW.`changed_at`",
@@ -138,7 +147,7 @@ object SyncTriggers {
         for ((part, parent, column) in PARTS) {
             val parents = parentsOf(part)
             fun stamp(row: String) =
-                "UPDATE `$parent` SET `changed_at` = MAX($NOW, `changed_at` + 1) WHERE `id` = $row.`$column`; "
+                "UPDATE `$parent` SET `changed_at` = ${changedNow("`changed_at`")} WHERE `id` = $row.`$column`; "
             // Taken off a payment that is still there, rather than going with it.
             val still = "EXISTS (SELECT 1 FROM `$parent` WHERE `id` = OLD.`$column`)"
             val (returned, removed) = when (part) {

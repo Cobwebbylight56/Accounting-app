@@ -301,4 +301,19 @@ class MerchantCategoriserTest {
         assertNotEquals("Fuel", MerchantCategoriser.categoryFor("The Pump House"))
         assertNotEquals("Mobile", MerchantCategoriser.categoryFor("Three Horseshoes"))
     }
+
+    @Test
+    fun `shops that were left uncategorised, as the bank and Google Wallet write them`() {
+        fun filed(what: String) = MerchantCategoriser.categoryFor(what)
+        assertEquals("Fuel", filed("PUMP 3752 from"))
+        assertEquals("Eating out", filed("Riverside Sports Bar"))
+        assertEquals("Eating out", filed("Windsor Castle"))
+        assertEquals("Eating out", filed("MAB RETAIL - ONLINE APP"))
+        assertEquals("Pets", filed("PETWISE AQUATICS LIMITED"))
+        assertEquals("Holidays", filed("BUTLINS 0330 100 6648"))
+        assertEquals("Hair & beauty", filed("SumUp *Joes Barbers"))
+        // A person who shares a word with a shop is still a person.
+        assertEquals("Transfers & payments", filed("Faster payment to Amy Barr"))
+        assertEquals("Transfers & payments", filed("Transfer to Zara Khan"))
+    }
 }

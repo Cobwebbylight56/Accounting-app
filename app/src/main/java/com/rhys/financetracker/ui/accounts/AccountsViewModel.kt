@@ -32,6 +32,7 @@ import kotlinx.coroutines.launch
 class AccountsViewModel @Inject constructor(
     private val accountRepository: AccountRepository,
     private val peopleRepository: PeopleRepository,
+    private val importHistory: com.rhys.financetracker.data.repository.ImportHistoryRepository,
 ) : ViewModel() {
 
     private val showArchived = MutableStateFlow(false)
@@ -126,8 +127,12 @@ class AccountsViewModel @Inject constructor(
     fun delete(id: Long) {
         viewModelScope.launch {
             val account = accountRepository.get(id) ?: return@launch
-            message.value = accountRepository.delete(account).errorMessageOrNull()
-                ?: "\"${account.name}\" was deleted"
+            // Its statements' files go with it, now rather than at the next clear-up.
+            val files = importHistory.filesOf(id)
+            message.value = accountRepository.delete(account).errorMessageOrNull() ?: run {
+                importHistory.deleteFiles(files)
+                "\"${account.name}\" was deleted"
+            }
         }
     }
 

@@ -494,6 +494,14 @@ class SettingsRepository @Inject constructor(
         }
     }
 
+    /** Drops notes about payments that have since been deleted. */
+    suspend fun keepNotesFor(payments: Set<Long>) {
+        context.dataStore.edit { prefs ->
+            val notes = readGaps(prefs[Keys.KEPT_RIGHT])
+            if (notes.keys.any { it !in payments }) prefs[Keys.KEPT_RIGHT] = writeGaps(notes.filterKeys { it in payments })
+        }
+    }
+
     suspend fun clearKeptRight() {
         context.dataStore.edit { it.remove(Keys.KEPT_RIGHT) }
     }

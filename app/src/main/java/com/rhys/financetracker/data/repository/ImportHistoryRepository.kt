@@ -3,13 +3,16 @@ package com.rhys.financetracker.data.repository
 import androidx.room.withTransaction
 import com.rhys.financetracker.core.result.AppResult
 import com.rhys.financetracker.core.result.runCatchingApp
+import com.rhys.financetracker.core.time.DateUtils
 import com.rhys.financetracker.data.local.AppDatabase
 import com.rhys.financetracker.data.local.dao.AccountDao
 import com.rhys.financetracker.data.local.dao.ImportBatchDao
 import com.rhys.financetracker.data.local.dao.TransactionDao
 import com.rhys.financetracker.data.local.entity.ImportBatchEntity
 import com.rhys.financetracker.data.local.entity.ImportBatchEntryEntity
+import com.rhys.financetracker.data.local.entity.TransactionEntity
 import com.rhys.financetracker.data.local.projection.ImportBatchWithRemaining
+import com.rhys.financetracker.domain.report.BillsTold
 import java.time.Instant
 import java.time.LocalDate
 import javax.inject.Inject
@@ -37,6 +40,9 @@ class ImportHistoryRepository @Inject constructor(
     /** One line of a statement as read; see StatementLineEntity. */
     data class Line(val date: LocalDate, val amountMinor: Long, val isIn: Boolean, val description: String, val balanceMinor: Long?)
 
+    /** Where an import was recorded: on its own, or with one already listed. */
+    data class Recorded(val batchId: Long, val isNew: Boolean)
+
     /** The lines kept of one statement. */
     suspend fun linesOf(batchId: Long): List<com.rhys.financetracker.data.local.entity.StatementLineEntity> = batchDao.linesOf(batchId)
 
@@ -44,6 +50,11 @@ class ImportHistoryRepository @Inject constructor(
 
     /** The statement's own file, when it was kept. */
     fun fileOf(batch: ImportBatchEntity): java.io.File? = batch.storedFile?.let(store::file)
+
+    /** The files kept for [accountId]'s statements, to delete with the account. */
+    suspend fun filesOf(accountId: Long): List<String> = batchDao.getAll().filter { it.accountId == accountId }.mapNotNull { it.storedFile }
+
+    fun deleteFiles(names: List<String>) = names.forEach(store::delete)
 
     /** Clears out files whose statement has gone. */
     suspend fun clearUpFiles() = store.clearUp(batchDao.storedFiles())
@@ -70,7 +81,7 @@ class ImportHistoryRepository @Inject constructor(
         balanceAfter: Pair<Long, LocalDate>?,
         lines: List<Line> = emptyList(),
         storedFile: String? = null,
-    ): Long = database.withTransaction {
+    ): Recorded = database.withTransaction {
         if (addedIds.isEmpty() && firstDate != null && lastDate != null) {
             val before = batchDao.forStretch(accountId, firstDate, lastDate)
             val same = before.firstOrNull { batchDao.countLines(it.id) == 0 } ?: before.firstOrNull()
@@ -83,7 +94,7 @@ class ImportHistoryRepository @Inject constructor(
                     same.storedFile?.let(store::delete)
                     batchDao.setStoredFile(same.id, storedFile)
                 }
-                return@withTransaction same.id
+                return@withTransaction Recorded(same.id, isNew = false)
             }
         }
         val id = batchDao.insert(
@@ -106,7 +117,25 @@ class ImportHistoryRepository @Inject constructor(
         addedIds.chunked(BATCH).forEach { chunk ->
             batchDao.insertEntries(chunk.map { ImportBatchEntryEntity(batchId = id, transactionId = it) })
         }
-        id
+        Recorded(id, isNew = true)
+    }
+
+    /**
+     * Bills that gave way to a payment this import brought in, and which goes
+     * out again with it: they're the app's best guess once more.
+     */
+    private suspend fun bringBackBills(going: List<TransactionEntity>) {
+        val tied = going.filter { it.recurringRuleId != null }
+        if (tied.isEmpty()) return
+        val away = transactionDao.billsPutAway(BillsTold.GAVE_WAY).toMutableList()
+        for (bank in tied) {
+            val said = "${BillsTold.GAVE_WAY} \"${bank.description}\", ${DateUtils.format(bank.date)}."
+            val guess = away.firstOrNull { it.recurringRuleId == bank.recurringRuleId && said in it.notes.orEmpty() } ?: continue
+            away.remove(guess)
+            transactionDao.update(
+                guess.copy(isArchived = false, notes = guess.notes?.replace(said, "")?.trim()?.ifBlank { null }, updatedAt = guess.createdAt),
+            )
+        }
     }
 
     private suspend fun keepLines(batchId: Long, lines: List<Line>) {
@@ -131,7 +160,9 @@ class ImportHistoryRepository @Inject constructor(
             database.withTransaction {
                 val batch = batchDao.getById(batchId) ?: error("That import has already been undone")
                 val ids = batchDao.transactionIds(batchId)
+                val going = ids.mapNotNull { transactionDao.getById(it) }
                 ids.chunked(BATCH).forEach { transactionDao.deleteByIds(it) }
+                bringBackBills(going)
 
                 var restored = false
                 val account = accountDao.getById(batch.accountId)

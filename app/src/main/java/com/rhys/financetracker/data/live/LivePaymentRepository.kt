@@ -317,7 +317,10 @@ class LivePaymentRepository @Inject constructor(
                 .filterNot { it.categoryName in Refiling.VAGUE }
                 .map { it.description to it.categoryName },
         )
-        return MerchantCategoriser.categoryFor(alert.payee, alert.type, learned)
+        // Sent to somebody, "Ted Baker" is a person as it would be on the
+        // statement, unless you've filed them before.
+        return MerchantCategoriser.learnedCategory(alert.payee, learned)
+            ?: MerchantCategoriser.categoryFor(if (alert.sentToSomebody) "Transfer to ${alert.payee}" else alert.payee, alert.type, learned)
             // "You sent £30 to Alex Smith": the name alone doesn't say it was
             // sent rather than spent, but the alert did.
             ?: MerchantCategoriser.PEOPLE_IN.takeIf { alert.sentToSomebody && PayeeNames.isPersonName(PayeeNames.of(alert.payee)) }

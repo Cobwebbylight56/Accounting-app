@@ -4,6 +4,7 @@ import com.rhys.financetracker.core.money.Money
 import com.rhys.financetracker.core.time.DateUtils
 import com.rhys.financetracker.data.local.AppDatabase
 import com.rhys.financetracker.data.prefs.SettingsRepository
+import com.rhys.financetracker.data.sync.byItself
 import com.rhys.financetracker.di.IoDispatcher
 import com.rhys.financetracker.domain.report.BillsTold
 import com.rhys.financetracker.domain.report.DoubleCheck
@@ -12,6 +13,7 @@ import java.time.LocalDate
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -39,19 +41,24 @@ class KeepRightRepository @Inject constructor(
 ) {
     private val oneAtATime = Mutex()
 
-    suspend fun run(today: LocalDate = DateUtils.today()) = withContext(ioDispatcher) {
-        oneAtATime.withLock {
-            // Bills first: a loan paid twice over looks paid off early.
-            bankTold.nameTaps()
-            bankTold.bills(today)
-            bankTold.lines()
-            tidyUp.sortEverything()
-            repayments.countOnce(today)
-            // What sorting has just tied to a loan or a card may now be a bill's.
-            bankTold.bills(today)
-            settingsRepository.setDoubleCheckCounts(checkEveryone(today))
-            history.clearUpFiles()
-        }
+    /** Once started it's finished, though another alert asks for the next: stopped half-way, something put away could go unsaid. */
+    suspend fun run(today: LocalDate = DateUtils.today()) = withContext(ioDispatcher + NonCancellable) {
+        oneAtATime.withLock { database.byItself { goOver(today) } }
+    }
+
+    private suspend fun goOver(today: LocalDate) {
+        // Whatever happens to the rest: a file whose account has gone goes too.
+        runCatching { history.clearUpFiles() }
+        settingsRepository.keepNotesFor(database.transactionDao().getAll().map { it.id }.toSet())
+        // Bills first: a loan paid twice over looks paid off early.
+        bankTold.nameTaps()
+        bankTold.bills(today)
+        bankTold.lines()
+        tidyUp.sortEverything(setUpBills = false)
+        repayments.countOnce(today)
+        // What sorting has just tied to a loan or a card may now be a bill's.
+        bankTold.bills(today)
+        settingsRepository.setDoubleCheckCounts(checkEveryone(today))
     }
 
     /** Each person's double check: bills that never happened put away, and the rest counted. */
@@ -80,7 +87,7 @@ class KeepRightRepository @Inject constructor(
         val now = Instant.now().toEpochMilli()
         settingsRepository.keptRight.first().forEach { (id, _) ->
             val row = database.transactionDao().getById(id)?.takeIf { it.isArchived } ?: return@forEach
-            database.transactionDao().setArchived(row.id, false, now)
+            database.transactionDao().update(BillsTold.saidRight(row.copy(isArchived = false), now))
             settingsRepository.markDoubleCheckRight("row:${row.uid}")
         }
         settingsRepository.clearKeptRight()

@@ -378,4 +378,33 @@ class DoubleCheckTest {
         row(day(3, 27), "SHELL", 4_000, source = RecordSource.LIVE)
         assertTrue(check().all<DoubleCheck.NotOnStatement>().isEmpty())
     }
+
+    @Test
+    fun `one payment dated a day apart by two files is one line, and doesn't take the next payment`() {
+        statement(1, day(3, 1), day(3, 31))
+        statement(2, day(3, 1), day(3, 31))
+        for (batch in listOf(1L, 2L)) {
+            line(batch, day(3, 1), "RENT", 50_000)
+            line(batch, if (batch == 1L) day(3, 28) else day(3, 29), "COSTA LEEDS", 450)
+            line(batch, day(3, 31), "NETFLIX", 1_099)
+        }
+        row(day(3, 1), "RENT", 50_000, batch = 1)
+        row(day(3, 28), "COSTA LEEDS", 450, batch = 1)
+        row(day(3, 31), "NETFLIX", 1_099, batch = 1)
+        row(day(4, 2), "Costa", 450, source = RecordSource.LIVE)
+        val report = check()
+        assertEquals(3, report.lines)
+        assertTrue(report.all<DoubleCheck.LineMissing>().isEmpty())
+    }
+
+    @Test
+    fun `the last of one month and the first of the next are two, on statements that run on`() {
+        statement(1, day(2, 1), day(2, 28))
+        statement(2, day(3, 1), day(3, 31))
+        line(1, day(2, 1), "RENT", 50_000)
+        line(1, day(2, 28), "COSTA", 450)
+        line(2, day(3, 1), "COSTA", 450)
+        line(2, day(3, 31), "NETFLIX", 1_099)
+        assertEquals(4, check().lines)
+    }
 }

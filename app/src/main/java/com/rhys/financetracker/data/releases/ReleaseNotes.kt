@@ -24,7 +24,7 @@ object ReleaseNotes {
         Release(
             "2.18.0", LocalDate.of(2026, 12, 28), "Every statement kept, and sorted for you",
             listOf(
-                "Statements are kept: the file itself and every line on it. Open an account and tap a statement to see each line ticked off against your payments, or to open the file. They stay on this phone, where no other app can read them.",
+                "Statements are kept: the file itself and every line on it. Open an account and tap a statement to see each line ticked off against your payments, or to open the file. They stay on this phone, in the app's own storage; opening one hands that file to the app you view it in.",
                 "Double check goes by every line. A line that isn't in the app is shown with Add it, and a payment that's on no line is shown too, so everything on a kept statement is accounted for.",
                 "Statements from before this version weren't kept. Import each one again, once: it says Keep it, adds nothing twice, and from then on its lines are checked as well.",
                 "Sort everything and Double check now run by themselves: after a statement or a bank alert comes in, when you open the app, and once a day. What needs you is in Needs a look.",

@@ -709,7 +709,9 @@ class ImportViewModel @Inject constructor(
                                 lines = if (isStatement) current.statementLines else emptyList(),
                                 storedFile = kept,
                             )
-                        }.getOrNull()
+                            // One already listed, completed: undoing that would take
+                            // out payments this import never added.
+                        }.getOrNull()?.takeIf { it.isNew }?.batchId
                     } else {
                         null
                     }
