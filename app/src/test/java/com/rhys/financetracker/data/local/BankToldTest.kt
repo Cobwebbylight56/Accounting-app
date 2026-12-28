@@ -9,11 +9,14 @@ import com.rhys.financetracker.data.local.entity.StatementLineEntity
 import com.rhys.financetracker.data.local.entity.TransactionEntity
 import com.rhys.financetracker.data.prefs.SettingsRepository
 import com.rhys.financetracker.data.repository.BankToldRepository
+import com.rhys.financetracker.data.repository.ImportHistoryRepository
+import com.rhys.financetracker.data.statements.StatementStore
 import com.rhys.financetracker.domain.model.AccountType
 import com.rhys.financetracker.domain.model.Frequency
 import com.rhys.financetracker.domain.model.RecordSource
 import com.rhys.financetracker.domain.model.TransactionType
 import com.rhys.financetracker.domain.recurrence.toTransaction
+import com.rhys.financetracker.domain.report.BillsTold
 import java.time.LocalDate
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
@@ -118,5 +121,32 @@ class BankToldTest {
         assertEquals(RecordSource.STATEMENT to day(11, 7), rows.getValue(shop).let { it.source to it.date })
         assertEquals("another shop for the same money: left", RecordSource.LIVE, rows.getValue(other).source)
         assertFalse(rows.values.any { it.isArchived })
+    }
+
+    @Test
+    fun `undoing the import that replaced a bill brings the bill back`() = runBlocking {
+        val current = account("Current account", AccountType.CURRENT, 100_000)
+        val ruleId = db.recurringRuleDao().insert(
+            RecurringRuleEntity(
+                name = "Gym", amountMinor = 3_133, type = TransactionType.EXPENSE, frequency = Frequency.MONTHLY,
+                startDate = day(12, 1), nextDueDate = day(1, 1).plusYears(1), accountId = current,
+            ),
+        )
+        val guess = db.transactionDao().insert(db.recurringRuleDao().getById(ruleId)!!.toTransaction(day(12, 1)))
+        val line = db.transactionDao().insert(
+            TransactionEntity(
+                amountMinor = 3_133, type = TransactionType.EXPENSE, date = day(12, 9), description = "GYM LEEDS", accountId = current,
+                source = RecordSource.STATEMENT, importHash = "h",
+            ),
+        )
+        val history = ImportHistoryRepository(db, db.importBatchDao(), db.transactionDao(), db.accountDao(), StatementStore(context, Dispatchers.Unconfined))
+        val batch = history.record(current, "Dec.pdf", listOf(line), 0, day(12, 1), day(12, 31), null, null).batchId
+        told.bills(day(12, 31))
+        assertTrue(db.transactionDao().getById(guess)!!.isArchived)
+        history.undo(batch)
+        val back = db.transactionDao().getById(guess)!!
+        assertFalse(back.isArchived)
+        assertEquals("as it was", null, back.notes)
+        assertTrue("and still only a guess", BillsTold.isGuess(back))
     }
 }
