@@ -736,8 +736,25 @@ plus every payment after it should come to the next one's. When it does,
 that stretch gets a ✓: nothing in it is missing or in twice. It needs two
 statements with balances on the account, the older one imported first.
 
+**Line by line.** Every statement you import is kept whole: its file, and
+every line on it. Each line is matched with one payment, and each payment
+with one line, so two coffees on the statement need two in the app. Tap a
+statement on its account's page to see its lines, each ticked off or marked
+*not in the app*, and to open the file.
+
+Statements imported before 2.18 weren't kept. Import each of them again,
+once: the button says **Keep it**, nothing goes in twice, and its lines are
+checked from then on. The files stay on this phone; they aren't in a backup,
+and Two phones doesn't send them.
+
+**By itself.** The check runs in the background too, after a statement or a
+bank alert comes in, when the app opens and once a day. **Needs a look** says
+how many things don't match, and takes you here.
+
 What it points out:
 
+* **On a statement, not in the app** — the bank says it happened and it isn't
+  counted. **Add it**, put it back if it was put away, or **Leave it out**.
 * **Doesn't add up** — how much is out, and between which dates. If one
   payment going the other way explains it, that payment is named.
 * **Statements missing** — months with none in. **Import** one, or say it was
@@ -760,6 +777,20 @@ Nothing changes until you choose. Putting a payment away stops it counting
 but doesn't delete it; its category, receipt and breakdown go to the copy
 that's kept, and **Undo** puts everything back. Whatever you say is right
 isn't pointed out again.
+
+### Bills the app added, and what the bank says
+
+A regular payment is added on the day it's set up for. If the bank takes it
+on another day, the bank's own payment replaces it, so it counts once: the
+same amount to the penny in the same month, or the same loan, card or saver.
+For a card, whose payment is different every month, it's whatever went to the
+card that month. When the bank has taken a monthly one on another day two
+months running, the bill moves to that day.
+
+One that never went out is put away once your statements cover the days
+around it and don't show it. **Needs a look** lists these, with **Put it
+back**. Only bills the app added by itself, and that you haven't touched, are
+ever put away for you.
 
 ### Account balances and statements
 

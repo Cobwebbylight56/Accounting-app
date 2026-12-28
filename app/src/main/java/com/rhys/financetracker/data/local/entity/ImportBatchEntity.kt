@@ -39,4 +39,6 @@ data class ImportBatchEntity(
     /** …and after, so an undo can put it back if nothing has moved it since. */
     @ColumnInfo(name = "balance_after_minor") val balanceAfterMinor: Long?,
     @ColumnInfo(name = "balance_date_after") val balanceDateAfter: LocalDate?,
+    /** The statement's own file, kept on this phone; see StatementStore. Null for one from before 2.18, until it's imported again. */
+    @ColumnInfo(name = "stored_file") val storedFile: String? = null,
 )

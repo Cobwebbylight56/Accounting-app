@@ -118,6 +118,14 @@ object BankApps {
     /** The bank behind [app], when it is one of the known ones. */
     fun bankName(app: String): String? = KNOWN[app]
 
+    /** True when [name] opens with a bank's name, as a card's does: "Nationwide FlexDirect". */
+    fun opensWithABank(name: String): Boolean {
+        val lower = name.trim().lowercase()
+        return (KNOWN.filterKeys { it !in ALSO_TOLD_BY_BANK }.values.map { it.lowercase() } + OTHER_BANKS).any { lower == it || lower.startsWith("$it ") }
+    }
+
+    private val OTHER_BANKS = setOf("zopa", "capital one", "barclaycard", "vanquis", "aqua", "tesco bank", "virgin money", "amex")
+
     /** What an account offers for choosing where a payment goes. */
     data class AccountOption(
         val id: Long,

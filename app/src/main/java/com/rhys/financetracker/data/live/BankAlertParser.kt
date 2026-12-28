@@ -371,7 +371,8 @@ object BankAlertParser {
     )
 
     private const val MONEY_IN_NAME = "Money in"
-    private const val CARD_PAYMENT_NAME = "Card payment"
+    /** What a payment is called when its alert named nobody. */
+    const val CARD_PAYMENT_NAME = "Card payment"
     private val FALLBACK_NAMES = setOf(MONEY_IN_NAME, CARD_PAYMENT_NAME)
 
     /** First words of "with …" that say how something was paid. */

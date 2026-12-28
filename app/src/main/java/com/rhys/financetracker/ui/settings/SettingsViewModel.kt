@@ -51,6 +51,7 @@ class SettingsViewModel @Inject constructor(
     private val widgetDao: DashboardWidgetDao,
     private val receiptRepository: com.rhys.financetracker.data.receipts.ReceiptRepository,
     private val claudeChat: com.rhys.financetracker.data.claude.ClaudeChat,
+    private val statementStore: com.rhys.financetracker.data.statements.StatementStore,
     private val syncPairing: com.rhys.financetracker.data.sync.SyncPairing,
     accountDao: com.rhys.financetracker.data.local.dao.AccountDao,
 ) : ViewModel() {
@@ -269,6 +270,7 @@ class SettingsViewModel @Inject constructor(
     fun clearAllData() = busy {
         seedRepository.clearAllData().errorMessageOrNull() ?: run {
             runCatching { receiptRepository.deleteAllFiles() }
+            runCatching { statementStore.deleteAll() }
             // The copy kept to undo a restore is the whole household too.
             backupManager.forgetUndoCopy()
             canUndoRestore.value = false

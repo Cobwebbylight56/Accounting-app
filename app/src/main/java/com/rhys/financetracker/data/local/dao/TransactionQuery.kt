@@ -128,7 +128,8 @@ object TransactionQuery {
         }
 
         if (filter.onlyUncategorised) {
-            conditions += "t.category_id IS NULL"
+            // A move between your own accounts has nothing to be filed under.
+            conditions += "t.category_id IS NULL AND t.type IN ('INCOME', 'EXPENSE')"
         } else if (filter.categoryIds.isNotEmpty()) {
             // A split payment shows under each category it has a part in.
             val placeholders = filter.categoryIds.joinToString(", ") { "?" }

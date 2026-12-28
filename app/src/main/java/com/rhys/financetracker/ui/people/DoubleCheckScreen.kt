@@ -145,6 +145,18 @@ class DoubleCheckViewModel @Inject constructor(
         }
     }
 
+    fun add(missing: DoubleCheck.LineMissing) {
+        act {
+            val added = doubleCheck.add(missing)
+            _state.update {
+                it.copy(
+                    message = (added as? AppResult.Failure)?.message ?: if (missing.putAway != null) "Put back: it counts again" else "Added to your payments",
+                    putAway = null, saidRight = null,
+                )
+            }
+        }
+    }
+
     fun statementNoteRight(accountId: Long) {
         act { doubleCheck.statementNoteRight(accountId) }
     }
@@ -215,6 +227,7 @@ fun DoubleCheckScreen(
                     onPutAway = { doubles, payments -> viewModel.putAway(doubles, payments) },
                     onRight = viewModel::itsRight,
                     onNoteRight = viewModel::statementNoteRight,
+                    onAdd = viewModel::add,
                 )
             }
         }
@@ -231,6 +244,7 @@ internal fun DoubleCheckResult(
     onPutAway: (List<DoubleCheck.Doubled>, List<TransactionEntity>) -> Unit,
     onRight: (DoubleCheck.Finding) -> Unit,
     onNoteRight: (Long) -> Unit,
+    onAdd: (DoubleCheck.LineMissing) -> Unit = {},
 ) {
     val findings = result.report.findings
     fun name(accountId: Long) = result.accountNames[accountId] ?: "An account"
@@ -291,6 +305,21 @@ internal fun DoubleCheckResult(
                         OutlinedButton(onClick = { onOpenAccount(thing.accountId) }) { Text("Open ${name(thing.accountId)}") }
                         OutlinedButton(onClick = { onOpenAccount(thing.otherAccountId) }) { Text("Open ${name(thing.otherAccountId)}") }
                         TextButton(onClick = { onRight(thing) }) { Text("Both are right") }
+                    }
+                }
+            }
+        }
+
+        findings.filterIsInstance<DoubleCheck.LineMissing>().takeIf { it.isNotEmpty() }?.let { gone ->
+            SectionCard(title = "On a statement, not in the app", subtitle = "The bank says these happened, and they aren't counted here") {
+                Things(gone) { thing ->
+                    val line = thing.line
+                    Thing(
+                        title = "${line.description} · ${if (line.isIn) "+" else ""}${Money.format(line.amountMinor)}",
+                        detail = "${name(thing.accountId)} · ${DateUtils.format(line.date)}" + if (thing.putAway != null) " · here, but put away" else "",
+                    ) {
+                        OutlinedButton(onClick = { onAdd(thing) }) { Text(if (thing.putAway != null) "Put it back" else "Add it") }
+                        TextButton(onClick = { onRight(thing) }) { Text("Leave it out") }
                     }
                 }
             }
@@ -388,6 +417,21 @@ private fun Answer(result: PersonDoubleCheck) {
                 },
                 style = MaterialTheme.typography.bodyMedium,
             )
+            if (report.statementsKept > 0) {
+                Text(
+                    text = "Checked ${counted(report.lines, "line")} on ${counted(report.statementsKept, "statement")} against your payments, one by one.",
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+            }
+            val notKept = report.statements - report.statementsKept
+            if (notKept > 0) {
+                Text(
+                    text = "${counted(notKept, "statement")} came in before the app kept them whole. Import ${if (notKept == 1) "it" else "them"} again, once, " +
+                        "to have every line checked. Nothing goes in twice.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
             for (stretch in report.proven) {
                 Text(
                     text = "✓ ${result.accountNames[stretch.accountId] ?: "Account"}: every payment from ${DateUtils.format(stretch.from)} to " +

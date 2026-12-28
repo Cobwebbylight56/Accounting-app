@@ -1123,8 +1123,8 @@ private fun ReviewStep(state: ImportState, viewModel: ImportViewModel) {
             Button(
                 onClick = viewModel::applyImport,
                 modifier = Modifier.weight(1f),
-                enabled = state.selectedCount > 0 && !state.isBusy,
-            ) { Text("Import") }
+                enabled = (state.selectedCount > 0 || state.onlyToKeep) && !state.isBusy,
+            ) { Text(if (state.onlyToKeep) "Keep it" else "Import") }
         }
     }
 
@@ -1193,6 +1193,13 @@ private fun ReviewSummary(state: ImportState, viewModel: ImportViewModel) {
                     },
                     style = MaterialTheme.typography.titleSmall,
                 )
+                if (state.onlyToKeep) {
+                    Text(
+                        text = "Tap Keep it to save the statement itself, so Double check can go by every line.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
                 if (state.usingDetectedLayout) {
                     Text(
                         text = "Read straight from your sheet's layout",

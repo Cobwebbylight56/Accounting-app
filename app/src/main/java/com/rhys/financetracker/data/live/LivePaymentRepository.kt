@@ -248,7 +248,7 @@ class LivePaymentRepository @Inject constructor(
             until = date.plusDays(SCHEDULED_DAYS),
             around = date,
         )?.let { scheduled ->
-            transactionDao.tieToAlert(scheduled, hash)
+            transactionDao.tieBillToAlert(scheduled, hash, date, now)
             return alreadyIn()
         }
         // Typed in, or added from a receipt shared from another app, just
@@ -413,16 +413,6 @@ class LivePaymentRepository @Inject constructor(
         return BankApps.pickAccountSurely(bank.takeUnless { tapApp }, ending, options)
     }
 
-    private fun optionsOf(accounts: List<AccountEntity>): List<BankApps.AccountOption> = accounts.map { account ->
-        BankApps.AccountOption(
-            id = account.id,
-            name = account.name,
-            notes = account.notes,
-            isSpending = account.holding == Holding.SPEND,
-            isCard = account.type == AccountType.CREDIT_CARD,
-        )
-    }
-
     /** "mortgage", "loan", "credit card" or "pay later" for borrowing; null for anything else. */
     private fun borrowingKind(type: AccountType): String? = when (type) {
         AccountType.MORTGAGE -> "mortgage"
@@ -455,4 +445,15 @@ class LivePaymentRepository @Inject constructor(
         const val MAX_LOGGED = 160
         val TIME: DateTimeFormatter = DateTimeFormatter.ofPattern("d MMM, HH:mm")
     }
+}
+
+/** The accounts as a card's name is matched against them; see BankApps.pickByCard. */
+internal fun optionsOf(accounts: List<AccountEntity>): List<BankApps.AccountOption> = accounts.map { account ->
+    BankApps.AccountOption(
+        id = account.id,
+        name = account.name,
+        notes = account.notes,
+        isSpending = account.holding == Holding.SPEND,
+        isCard = account.type == AccountType.CREDIT_CARD,
+    )
 }

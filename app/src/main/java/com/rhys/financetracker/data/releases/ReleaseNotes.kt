@@ -22,6 +22,19 @@ object ReleaseNotes {
     /** Every release, newest first. */
     val ALL: List<Release> = listOf(
         Release(
+            "2.18.0", LocalDate.of(2026, 12, 28), "Every statement kept, and sorted for you",
+            listOf(
+                "Statements are kept: the file itself and every line on it. Open an account and tap a statement to see each line ticked off against your payments, or to open the file. They stay on this phone, where no other app can read them.",
+                "Double check goes by every line. A line that isn't in the app is shown with Add it, and a payment that's on no line is shown too, so everything on a kept statement is accounted for.",
+                "Statements from before this version weren't kept. Import each one again, once: it says Keep it, adds nothing twice, and from then on its lines are checked as well.",
+                "Sort everything and Double check now run by themselves: after a statement or a bank alert comes in, when you open the app, and once a day. What needs you is in Needs a look.",
+                "Bills in twice are put right. A car loan set up for the 1st but taken by the bank on the 18th was counted on both days. The one the app had guessed gives way to the bank's, and after two months running the bill moves to its real day.",
+                "A bill the app added that never went out is put away once your statements cover those days and don't show it. Needs a look says which, and Put it back undoes it. Payments the bank told of, and ones you typed or changed, are never put away for you.",
+                "Uncategorised no longer lists money moved between your own accounts: paying a card, a loan or a saver has nothing to be sorted.",
+                "The app knows many more shops, pubs, holiday parks and pet shops, and a payment named after your card takes its shop's name from the statement.",
+            ),
+        ),
+        Release(
             "2.17.0", LocalDate.of(2026, 12, 27), "Double check, and safer syncing",
             listOf(
                 "Each person's page has a Double check everything button, under Statements. It goes over all that's been uploaded for them and says what's missing, what's in twice, and what doesn't add up.",

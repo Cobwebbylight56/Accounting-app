@@ -325,6 +325,8 @@ fun List<AccountOption>.labelFor(option: AccountOption): String {
 data class ImportBatchWithRemaining(
     @androidx.room.Embedded val batch: com.rhys.financetracker.data.local.entity.ImportBatchEntity,
     @ColumnInfo(name = "remaining_rows") val remainingRows: Int,
+    /** How many of its lines are kept: none, for one imported before 2.18. */
+    @ColumnInfo(name = "line_count") val lineCount: Int = 0,
 )
 
 /** One payment into an account, with whose account it is: what a wage is looked for in. */

@@ -206,3 +206,30 @@ class ExternalDataWorker @AssistedInject constructor(
         const val NAME = "external_data"
     }
 }
+
+/**
+ * Sorts and checks everything, quietly: soon after something comes in, and
+ * once a day. See KeepRightRepository.
+ */
+@HiltWorker
+class SortWorker @AssistedInject constructor(
+    @Assisted context: Context,
+    @Assisted params: WorkerParameters,
+    private val keepRight: com.rhys.financetracker.data.repository.KeepRightRepository,
+) : CoroutineWorker(context, params) {
+
+    // Tried again tomorrow, or when the next payment comes in: never in a loop.
+    override suspend fun doWork(): Result = try {
+        keepRight.run()
+        Result.success()
+    } catch (cancelled: kotlinx.coroutines.CancellationException) {
+        throw cancelled
+    } catch (error: Exception) {
+        Result.failure()
+    }
+
+    companion object {
+        const val SOON = "sort-soon"
+        const val DAILY = "sort-daily"
+    }
+}

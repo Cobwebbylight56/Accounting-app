@@ -792,7 +792,8 @@ class SpreadsheetImporter @Inject constructor(
         val keptCategory = existing.categoryId?.takeIf { id ->
             !guessed && categoryDao.getById(id)?.name !in VAGUE_CATEGORIES
         }
-        val categoryId = keptCategory ?: run {
+        // A move isn't spending: the statement's idea of what it was spent on doesn't apply.
+        val categoryId = keptCategory ?: if (existing.type == TransactionType.TRANSFER) null else run {
             val (resolved, afterCategory) = resolveCategory(candidate.categoryName, type, running)
             running = afterCategory
             resolved

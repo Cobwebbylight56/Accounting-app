@@ -57,6 +57,7 @@ import com.rhys.financetracker.data.local.entity.TransactionEntity
         IncomeChangeEntity::class,
         com.rhys.financetracker.data.local.entity.ImportBatchEntity::class,
         com.rhys.financetracker.data.local.entity.ImportBatchEntryEntity::class,
+        com.rhys.financetracker.data.local.entity.StatementLineEntity::class,
         com.rhys.financetracker.data.local.entity.ReceiptEntity::class,
         com.rhys.financetracker.data.local.entity.TransactionSplitEntity::class,
         com.rhys.financetracker.data.local.entity.ReceiptItemChoiceEntity::class,
@@ -91,7 +92,7 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun syncDao(): com.rhys.financetracker.data.local.dao.SyncDao
 
     companion object {
-        const val DATABASE_VERSION = 19
+        const val DATABASE_VERSION = 20
         const val DATABASE_NAME = "finance_tracker.db"
     }
 }

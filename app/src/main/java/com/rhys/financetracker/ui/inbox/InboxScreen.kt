@@ -92,8 +92,10 @@ data class InboxItem(
     val months: List<java.time.YearMonth> = emptyList(),
     /** For a price rise: "subscription key:new amount", to say it's been seen. */
     val riseKey: String? = null,
+    /** Whose double check it is. */
+    val personId: Long? = null,
 ) {
-    enum class Kind { RESORTED, UNSORTED, TO_CHECK, OLD_ALERTS, MISSING_STATEMENT, BALANCE_GAP, SUBSCRIPTION_MISSED, PRICE_RISE, BACKUP, LIVE_NOT_ADDED }
+    enum class Kind { RESORTED, UNSORTED, TO_CHECK, OLD_ALERTS, MISSING_STATEMENT, BALANCE_GAP, SUBSCRIPTION_MISSED, PRICE_RISE, BACKUP, LIVE_NOT_ADDED, KEPT_RIGHT, DOUBLE_CHECK }
 }
 
 /** Where an inbox item's action goes; the screen hands these to navigation. */
@@ -106,6 +108,7 @@ data class InboxRoutes(
     val openBackup: () -> Unit,
     val sortEverything: () -> Unit,
     val openLivePayments: () -> Unit = {},
+    val openDoubleCheck: (Long) -> Unit = {},
 )
 
 /**
@@ -122,7 +125,14 @@ class InboxViewModel @Inject constructor(
     transactionDao: TransactionDao,
     accountRepository: AccountRepository,
     private val billFinder: BillFinderRepository,
+    private val keepRight: com.rhys.financetracker.data.repository.KeepRightRepository,
+    personDao: com.rhys.financetracker.data.local.dao.PersonDao,
 ) : ViewModel() {
+
+    /** What the background check has done, and what it found that needs a person: name to how many. */
+    private val checked = combine(settingsRepository.keptRight, settingsRepository.doubleCheckCounts, personDao.observeActive()) { kept, counts, people ->
+        kept.values.toList() to people.mapNotNull { person -> counts[person.id]?.let { Triple(person.id, person.name, it) } }
+    }
 
     /** Regular payments found in the statements: for ones that stopped, and ones that went up. */
     private val subscriptions = MutableStateFlow<List<SubscriptionTracker.Subscription>>(emptyList())
@@ -166,9 +176,10 @@ class InboxViewModel @Inject constructor(
         settingsRepository.settings,
         accountRepository.observeWithBalances(),
         counts,
-        combine(missingStatements, settingsRepository.balanceGaps) { missing, gaps -> missing to gaps },
+        combine(missingStatements, settingsRepository.balanceGaps, checked) { missing, gaps, checked -> Triple(missing, gaps, checked) },
         subscriptions,
-    ) { settings, balances, (unsorted, toCheck, oldAlerts), (missing, gaps), regular ->
+    ) { settings, balances, (unsorted, toCheck, oldAlerts), (missing, gaps, checked), regular ->
+        val (kept, toLookAt) = checked
         val missed = regular.filter { it.status == SubscriptionTracker.Status.MISSED }
         // Gone up lately, and not yet said OK to.
         val risen = regular.filter { sub ->
@@ -186,6 +197,30 @@ class InboxViewModel @Inject constructor(
                             " Anything you filed yourself was left alone.",
                         action = "OK",
                         secondAction = "Put them back",
+                    ),
+                )
+            }
+            if (kept.isNotEmpty()) {
+                add(
+                    InboxItem(
+                        InboxItem.Kind.KEPT_RIGHT,
+                        title = if (kept.size == 1) "A bill was in twice, or never went out" else "${kept.size} bills were in twice, or never went out",
+                        detail = "The app had added ${if (kept.size == 1) "it" else "them"} on the usual day, and the bank says otherwise, so " +
+                            "${if (kept.size == 1) "it no longer counts" else "they no longer count"}: " + kept.takeLast(MONTHS_NAMED).joinToString("; ") +
+                            (if (kept.size > MONTHS_NAMED) "; and ${kept.size - MONTHS_NAMED} more" else "") + ".",
+                        action = "OK",
+                        secondAction = if (kept.size == 1) "Put it back" else "Put them back",
+                    ),
+                )
+            }
+            toLookAt.forEach { (id, name, count) ->
+                add(
+                    InboxItem(
+                        InboxItem.Kind.DOUBLE_CHECK,
+                        title = "$name: $count ${if (count == 1) "thing doesn't" else "things don't"} match the bank",
+                        detail = "Double check found payments that may be missing, in twice, or not on the statement.",
+                        action = "Look",
+                        personId = id,
                     ),
                 )
             }
@@ -312,6 +347,8 @@ class InboxViewModel @Inject constructor(
     fun act(item: InboxItem, routes: InboxRoutes) {
         when (item.kind) {
             InboxItem.Kind.RESORTED -> viewModelScope.launch { settingsRepository.clearResortNote() }
+            InboxItem.Kind.KEPT_RIGHT -> viewModelScope.launch { settingsRepository.clearKeptRight() }
+            InboxItem.Kind.DOUBLE_CHECK -> item.personId?.let(routes.openDoubleCheck)
             InboxItem.Kind.UNSORTED -> routes.sortPayments()
             InboxItem.Kind.TO_CHECK -> {
                 ledgerRequests.openToCheck()
@@ -349,6 +386,7 @@ class InboxViewModel @Inject constructor(
     fun second(item: InboxItem) {
         when (item.kind) {
             InboxItem.Kind.RESORTED -> viewModelScope.launch { tidyUp.undoLastResort() }
+            InboxItem.Kind.KEPT_RIGHT -> viewModelScope.launch { keepRight.putBack() }
             InboxItem.Kind.BACKUP -> viewModelScope.launch {
                 settingsRepository.snoozeBackupNudge(System.currentTimeMillis() + SNOOZE_MS)
             }
@@ -390,6 +428,8 @@ private fun iconFor(kind: InboxItem.Kind): ImageVector = when (kind) {
     InboxItem.Kind.PRICE_RISE -> Icons.AutoMirrored.Outlined.TrendingUp
     InboxItem.Kind.BACKUP -> Icons.Outlined.Backup
     InboxItem.Kind.LIVE_NOT_ADDED -> Icons.Outlined.Bolt
+    InboxItem.Kind.KEPT_RIGHT -> Icons.Outlined.AutoFixHigh
+    InboxItem.Kind.DOUBLE_CHECK -> Icons.Outlined.FactCheck
 }
 
 /** Once per time the app runs: the pop-up does not come back on every visit to Home. */

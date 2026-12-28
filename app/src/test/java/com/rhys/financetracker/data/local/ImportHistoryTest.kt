@@ -8,10 +8,12 @@ import com.rhys.financetracker.data.local.entity.AccountEntity
 import com.rhys.financetracker.data.local.entity.TransactionEntity
 import com.rhys.financetracker.data.local.migration.Migrations
 import com.rhys.financetracker.data.repository.ImportHistoryRepository
+import com.rhys.financetracker.data.statements.StatementStore
 import com.rhys.financetracker.domain.model.AccountType
 import com.rhys.financetracker.domain.model.RecordSource
 import com.rhys.financetracker.domain.model.TransactionType
 import java.time.LocalDate
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.After
@@ -59,7 +61,7 @@ class ImportHistoryTest {
     @Test
     fun `undo takes out what the import added and puts the balance back`() = runBlocking {
         val db = open()
-        val history = ImportHistoryRepository(db, db.importBatchDao(), db.transactionDao(), db.accountDao())
+        val history = ImportHistoryRepository(db, db.importBatchDao(), db.transactionDao(), db.accountDao(), StatementStore(context, Dispatchers.Unconfined))
         val accountId = db.accountDao().insert(
             AccountEntity(
                 name = "Current",
@@ -110,7 +112,7 @@ class ImportHistoryTest {
     @Test
     fun `a balance set again since is left alone`() = runBlocking {
         val db = open()
-        val history = ImportHistoryRepository(db, db.importBatchDao(), db.transactionDao(), db.accountDao())
+        val history = ImportHistoryRepository(db, db.importBatchDao(), db.transactionDao(), db.accountDao(), StatementStore(context, Dispatchers.Unconfined))
         val accountId = db.accountDao().insert(
             AccountEntity(
                 name = "Saver",
@@ -131,6 +133,37 @@ class ImportHistoryTest {
         val result = history.undo(batchId) as AppResult.Success
         assertEquals(false, result.data.balanceRestored)
         assertEquals(900L, db.accountDao().getById(accountId)!!.openingBalanceMinor)
+    }
+
+    @Test
+    fun `a statement is kept whole, and one from before is completed by importing it again`() = runBlocking {
+        val db = open()
+        val store = StatementStore(context, Dispatchers.Unconfined)
+        val history = ImportHistoryRepository(db, db.importBatchDao(), db.transactionDao(), db.accountDao(), store)
+        val accountId = db.accountDao().insert(
+            AccountEntity(name = "Current account", type = AccountType.CURRENT, personId = null, colorHex = "#000000"),
+        )
+        val payment = db.transactionDao().insert(
+            TransactionEntity(amountMinor = 450, type = TransactionType.EXPENSE, date = LocalDate.of(2026, 3, 2), description = "COSTA", accountId = accountId),
+        )
+        val first = LocalDate.of(2026, 3, 1)
+        val last = LocalDate.of(2026, 3, 31)
+        // Imported by an earlier version: what it added, and nothing of what it said.
+        val old = history.record(accountId, "March.pdf", listOf(payment), 0, first, last, null, null)
+        assertTrue(history.linesOf(old).isEmpty())
+
+        val file = java.io.File(context.cacheDir, "March.pdf").apply { writeText("the statement") }
+        val kept = store.keep(android.net.Uri.fromFile(file), "March.pdf")!!
+        val lines = listOf(ImportHistoryRepository.Line(LocalDate.of(2026, 3, 2), 450, false, "COSTA", 9_550))
+        val again = history.record(accountId, "March.pdf", emptyList(), 0, first, last, null, null, lines, kept)
+        assertEquals("with the import already listed", old, again)
+        assertEquals(1, history.observeForAccount(accountId).first().single().lineCount)
+        assertEquals("the statement", history.fileOf(history.get(old)!!)!!.readText())
+
+        // Taken back out, the statement goes too.
+        history.undo(old)
+        assertEquals(null, store.file(kept))
+        assertTrue(db.importBatchDao().getAllLines().isEmpty())
     }
 
     @Test

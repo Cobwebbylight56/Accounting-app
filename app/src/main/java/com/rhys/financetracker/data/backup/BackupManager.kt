@@ -396,6 +396,7 @@ class BackupManager @Inject constructor(
             val categoriesBefore = database.categoryDao().getAll().associate { it.id to it.name }
             val receiptsBefore = database.receiptDao().getAll()
             val batchesBefore = database.importBatchDao().getAll()
+            val linesBefore = database.importBatchDao().getAllLines()
             val entriesBefore = database.importBatchDao().getAllEntries()
             val itemsBefore = database.splitDao().itemChoices()
 
@@ -445,6 +446,7 @@ class BackupManager @Inject constructor(
                 val batches = batchesBefore.filter { it.accountId in sameAccount }
                 database.importBatchDao().insertAll(batches)
                 val batchIds = batches.map { it.id }.toSet()
+                database.importBatchDao().insertLines(linesBefore.filter { it.batchId in batchIds })
                 database.importBatchDao().insertEntries(
                     entriesBefore.filter { it.batchId in batchIds && it.transactionId in samePayment },
                 )

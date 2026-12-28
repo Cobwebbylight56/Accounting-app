@@ -58,6 +58,8 @@ class ImportViewModel @Inject constructor(
     private val repayments: com.rhys.financetracker.data.repository.RepaymentRepository,
     private val repairs: com.rhys.financetracker.data.repository.StatementRepairRepository,
     private val settingsRepository: com.rhys.financetracker.data.prefs.SettingsRepository,
+    private val statements: com.rhys.financetracker.data.statements.StatementStore,
+    private val workScheduler: com.rhys.financetracker.work.WorkScheduler,
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(ImportState())
@@ -684,10 +686,14 @@ class ImportViewModel @Inject constructor(
                         null
                     }
                     // Kept as a record of what came in, so it can be listed
-                    // on the account and taken back out in one go.
+                    // on the account and taken back out in one go. A statement
+                    // is kept whole — its file and every line, new here or not
+                    // — to check the payments against from now on.
+                    val isStatement = account != null && current.canImportStatement
                     val batchId = if (account != null &&
-                        (result.data.createdTransactionIds.isNotEmpty() || result.data.transactionsUpdated > 0)
+                        (isStatement || result.data.createdTransactionIds.isNotEmpty() || result.data.transactionsUpdated > 0)
                     ) {
+                        val kept = if (isStatement) current.sourceUri?.let { statements.keep(it, current.workbook?.fileName.orEmpty()) } else null
                         val after = accountRepository.get(account.id)
                         val check = current.check
                         runCatching {
@@ -700,6 +706,8 @@ class ImportViewModel @Inject constructor(
                                 lastDate = check.lastDate,
                                 balanceBefore = before?.let { it.openingBalanceMinor to it.openingBalanceDate },
                                 balanceAfter = after?.let { it.openingBalanceMinor to it.openingBalanceDate },
+                                lines = if (isStatement) current.statementLines else emptyList(),
+                                storedFile = kept,
                             )
                         }.getOrNull()
                     } else {
@@ -712,6 +720,8 @@ class ImportViewModel @Inject constructor(
                     // then a card paid from the bank, now on both statements, counts once.
                     runCatching { repairs.putRight() }
                     runCatching { repayments.countOnce() }
+                    // And the rest of Sort everything and Double check, in the background.
+                    workScheduler.sortSoon()
                     _state.value = current.copy(
                         isBusy = false,
                         step = ImportStep.DONE,
@@ -1043,6 +1053,18 @@ data class ImportState(
         candidates,
         owedAccount = chosenAccount?.holding == com.rhys.financetracker.domain.model.Holding.OWED,
     )
+
+    /** Every line of the statement as read, whether or not it's new here or ticked. */
+    val statementLines: List<com.rhys.financetracker.data.repository.ImportHistoryRepository.Line>
+        get() = candidates.filter { it.isImportable && it.target == ImportTarget.TRANSACTION }.mapNotNull { row ->
+            val date = row.dateIso?.let(DateUtils::parseIsoOrNull) ?: return@mapNotNull null
+            com.rhys.financetracker.data.repository.ImportHistoryRepository.Line(
+                date, row.amountMinor, row.transactionType == TransactionType.INCOME, row.name, row.balanceMinor,
+            )
+        }
+
+    /** A statement already in, brought in again only to be kept. */
+    val onlyToKeep: Boolean get() = selectedCount == 0 && canImportStatement && chosenAccount != null && statementLines.isNotEmpty()
 
     /** How many rows move money between the person's own accounts. */
     val moveCount: Int

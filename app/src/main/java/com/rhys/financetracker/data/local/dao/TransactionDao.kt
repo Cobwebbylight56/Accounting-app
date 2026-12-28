@@ -1249,6 +1249,13 @@ interface TransactionDao {
     @Query("UPDATE transactions SET import_hash = :hash WHERE id = :id AND import_hash IS NULL")
     suspend fun tieToAlert(id: Long, hash: String)
 
+    /** The bank's alert for a bill the app had added: it went out that day, and for that much. */
+    @Query(
+        "UPDATE transactions SET import_hash = :hash, date = :date, is_confirmed = 1, is_cleared = 1, updated_at = :updatedAt " +
+            "WHERE id = :id AND import_hash IS NULL",
+    )
+    suspend fun tieBillToAlert(id: Long, hash: String, date: LocalDate, updatedAt: Long)
+
     /**
      * Payments of [amountMinor] added from alerts since [since] that paid
      * into borrowing account [accountId]: money in on it, or a move into it.

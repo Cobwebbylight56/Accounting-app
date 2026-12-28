@@ -552,6 +552,7 @@ private fun NavGraphBuilder.editorDestinations(
             onBack = { navController.popBackStack() },
             onEdit = { navController.navigate(Routes.accountEdit(it)) },
             onImportStatement = { navController.navigate(Routes.importForAccount(it)) },
+            onOpenStatement = { navController.navigate(Routes.statement(it)) },
             onOpenTransaction = { navController.navigate(Routes.transactionView(it)) },
             onOpenLedger = { navController.navigate(Routes.LEDGER) },
         )
@@ -589,6 +590,16 @@ private fun NavGraphBuilder.editorDestinations(
             onImportStatement = { navController.navigate(Routes.importForPerson(it)) },
             onOpenPeopleMoney = { navController.navigate(Routes.sentToPeople(it)) },
             onDoubleCheck = { navController.navigate(Routes.doubleCheck(it)) },
+        )
+    }
+
+    composable(
+        route = Routes.STATEMENT_PATTERN,
+        arguments = listOf(navArgument(Routes.ARG_ID) { type = NavType.StringType }),
+    ) {
+        com.rhys.financetracker.ui.statements.StatementScreen(
+            onBack = { navController.popBackStack() },
+            onOpenPayment = { navController.navigate(Routes.transactionView(it)) },
         )
     }
 
@@ -791,4 +802,5 @@ private fun inboxRoutes(navController: NavHostController) = com.rhys.financetrac
     openBackup = { navController.navigate(Routes.SETTINGS_BACKUP) },
     sortEverything = { navController.navigate(Routes.SORT_EVERYTHING) },
     openLivePayments = { navController.navigate(Routes.SETTINGS_LIVE_PAYMENTS) },
+    openDoubleCheck = { navController.navigate(Routes.doubleCheck(it)) },
 )

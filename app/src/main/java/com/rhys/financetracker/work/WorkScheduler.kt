@@ -3,7 +3,9 @@ package com.rhys.financetracker.work
 import android.content.Context
 import androidx.work.Constraints
 import androidx.work.ExistingPeriodicWorkPolicy
+import androidx.work.ExistingWorkPolicy
 import androidx.work.NetworkType
+import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import com.rhys.financetracker.data.prefs.SettingsRepository
@@ -30,6 +32,7 @@ class WorkScheduler @Inject constructor(
     suspend fun scheduleAll() {
         val settings = settingsRepository.settings.first()
         scheduleRollover()
+        scheduleSorting()
         scheduleReminders(settings.reminderHour)
         scheduleBackup(settings.autoBackupEnabled)
         scheduleExternalData(settings.externalDataEnabled)
@@ -51,6 +54,24 @@ class WorkScheduler @Inject constructor(
             ExistingPeriodicWorkPolicy.KEEP,
             request,
         )
+    }
+
+    /** Daily, after the rollover has added the day's bills. */
+    private fun scheduleSorting() {
+        val request = PeriodicWorkRequestBuilder<SortWorker>(Duration.ofDays(1))
+            .setInitialDelay(delayUntil(LocalTime.of(3, 30)))
+            .setConstraints(Constraints.Builder().setRequiresBatteryNotLow(true).build())
+            .build()
+        WorkManager.getInstance(context).enqueueUniquePeriodicWork(SortWorker.DAILY, ExistingPeriodicWorkPolicy.KEEP, request)
+    }
+
+    /**
+     * Sorts and checks everything in a moment. Asked again before it starts,
+     * it starts from then: a pile of statements or alerts is gone over once.
+     */
+    fun sortSoon() {
+        val request = OneTimeWorkRequestBuilder<SortWorker>().setInitialDelay(Duration.ofSeconds(SOON_SECONDS)).build()
+        WorkManager.getInstance(context).enqueueUniqueWork(SortWorker.SOON, ExistingWorkPolicy.REPLACE, request)
     }
 
     fun scheduleReminders(hour: Int) {
@@ -109,6 +130,10 @@ class WorkScheduler @Inject constructor(
             ExistingPeriodicWorkPolicy.UPDATE,
             request,
         )
+    }
+
+    private companion object {
+        const val SOON_SECONDS = 10L
     }
 
     /** How long until the next occurrence of [time]. */

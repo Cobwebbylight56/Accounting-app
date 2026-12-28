@@ -2,6 +2,7 @@ package com.rhys.financetracker.domain
 
 import com.rhys.financetracker.data.local.entity.ImportBatchEntity
 import com.rhys.financetracker.data.local.entity.RecurringRuleEntity
+import com.rhys.financetracker.data.local.entity.StatementLineEntity
 import com.rhys.financetracker.data.local.entity.TransactionEntity
 import com.rhys.financetracker.domain.model.Frequency
 import com.rhys.financetracker.domain.model.RecordSource
@@ -26,6 +27,13 @@ class DoubleCheckTest {
     private val rows = mutableListOf<TransactionEntity>()
     private val batches = mutableListOf<ImportBatchEntity>()
     private val batchOf = mutableMapOf<Long, Long>()
+    private val lines = mutableListOf<StatementLineEntity>()
+    private val putAway = mutableListOf<TransactionEntity>()
+
+    /** A line of a statement that's kept: money out, or in when [pence] is above nothing and [isIn]. */
+    private fun line(batch: Long, date: LocalDate, what: String, pence: Long, isIn: Boolean = false) {
+        lines += StatementLineEntity(id = lines.size + 1L, batchId = batch, position = lines.size, date = date, amountMinor = pence, isIn = isIn, description = what)
+    }
 
     private fun day(month: Int, day: Int) = LocalDate.of(2026, month, day)
 
@@ -63,7 +71,7 @@ class DoubleCheckTest {
         rules: List<RecurringRuleEntity> = emptyList(),
         said: Map<Long, Set<YearMonth>> = emptyMap(),
         on: LocalDate = today,
-    ) = DoubleCheck.check(accounts, rows, batches, batchOf, rules, said, on)
+    ) = DoubleCheck.check(accounts, rows, batches, batchOf, rules, said, on, lines, putAway)
 
     private inline fun <reified T : DoubleCheck.Finding> DoubleCheck.CheckReport.all() = findings.filterIsInstance<T>()
 
@@ -300,5 +308,74 @@ class DoubleCheckTest {
     fun `an account with nothing in says so`() {
         assertEquals(1, check().all<DoubleCheck.NoStatements>().size)
         assertTrue(check(accounts = listOf(saver)).findings.isEmpty())
+    }
+
+    // ------------------------------------------- against every line kept
+
+    @Test
+    fun `a line with no payment is missing, and a payment with no line shouldn't be there`() {
+        statement(1, day(3, 1), day(3, 31))
+        line(1, day(3, 1), "RENT", 50_000)
+        line(1, day(3, 9), "TESCO STORES 3012", 4_210)
+        line(1, day(3, 18), "NBS PERSONAL LOAN", 22_201)
+        line(1, day(3, 31), "NETFLIX", 1_099)
+        row(day(3, 1), "RENT", 50_000, batch = 1)
+        // Added by the app on the day it was set up for, and by the bank's alert on the day it went.
+        val guessed = row(day(3, 5), "car payment", 22_201, type = TransactionType.TRANSFER, to = 9, rule = 4)
+        row(day(3, 18), "NBS PERSONAL LOAN", 22_201, source = RecordSource.LIVE, type = TransactionType.TRANSFER, to = 9)
+        row(day(3, 31), "Netflix", 1_099)
+        val report = check()
+        assertEquals(listOf("TESCO STORES 3012"), report.all<DoubleCheck.LineMissing>().map { it.line.description })
+        assertEquals(listOf(guessed), report.all<DoubleCheck.NotOnStatement>().map { it.payment })
+        assertEquals(4, report.lines)
+        assertEquals(1, report.statementsKept)
+    }
+
+    @Test
+    fun `two the same on the statement need two in the app, and one put away is offered back`() {
+        statement(1, day(3, 1), day(3, 31))
+        line(1, day(3, 10), "COSTA", 450)
+        line(1, day(3, 10), "COSTA", 450)
+        line(1, day(3, 31), "NETFLIX", 1_099)
+        row(day(3, 10), "COSTA", 450, batch = 1)
+        row(day(3, 31), "NETFLIX", 1_099, batch = 1)
+        val away = row(day(3, 10), "COSTA", 450, batch = 1).copy(isArchived = true)
+        rows.removeAt(rows.lastIndex)
+        putAway += away
+        val missing = check().all<DoubleCheck.LineMissing>().single()
+        assertEquals(away, missing.putAway)
+        // Back in, both are real: not one payment in twice.
+        rows += away.copy(isArchived = false)
+        putAway.clear()
+        assertTrue(check().findings.filter { it is DoubleCheck.LineMissing || it is DoubleCheck.Doubled || it is DoubleCheck.NotOnStatement }.isEmpty())
+    }
+
+    @Test
+    fun `the same month kept as a PDF and a CSV is one month`() {
+        statement(1, day(3, 1), day(3, 31))
+        statement(2, day(3, 1), day(3, 31))
+        for ((batch, prefix) in listOf(1L to "Contactless Payment ", 2L to "")) {
+            line(batch, day(3, 1), prefix + "RENT", 50_000)
+            line(batch, day(3, 12), prefix + "FRIERS STORE", 600)
+            line(batch, day(3, 31), prefix + "NETFLIX", 1_099)
+        }
+        row(day(3, 1), "RENT", 50_000, batch = 1)
+        row(day(3, 12), "FRIERS STORE", 600, batch = 1)
+        row(day(3, 31), "NETFLIX", 1_099, batch = 1)
+        val report = check()
+        assertEquals(3, report.lines)
+        assertTrue(report.all<DoubleCheck.LineMissing>().isEmpty())
+        assertTrue(report.all<DoubleCheck.NotOnStatement>().isEmpty())
+    }
+
+    @Test
+    fun `a payment near the end of a statement may be on the next one`() {
+        statement(1, day(3, 1), day(3, 28))
+        line(1, day(3, 1), "RENT", 50_000)
+        line(1, day(3, 28), "NETFLIX", 1_099)
+        row(day(3, 1), "RENT", 50_000, batch = 1)
+        row(day(3, 28), "NETFLIX", 1_099, batch = 1)
+        row(day(3, 27), "SHELL", 4_000, source = RecordSource.LIVE)
+        assertTrue(check().all<DoubleCheck.NotOnStatement>().isEmpty())
     }
 }

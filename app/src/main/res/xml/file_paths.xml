@@ -3,5 +3,6 @@
     <cache-path name="exports" path="exports/" />
     <cache-path name="backups" path="backups/" />
     <files-path name="reports" path="reports/" />
+    <files-path name="statements" path="statements/" />
     <cache-path name="camera" path="camera/" />
 </paths>

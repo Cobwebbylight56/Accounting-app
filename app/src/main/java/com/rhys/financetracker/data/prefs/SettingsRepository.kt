@@ -94,6 +94,8 @@ class SettingsRepository @Inject constructor(
         val NEEDS_LOOK_SNOOZED_UNTIL = longPreferencesKey("needs_look_snoozed_until")
         val STATEMENT_GAPS_OK = stringSetPreferencesKey("statement_gaps_ok")
         val DOUBLE_CHECK_RIGHT = stringSetPreferencesKey("double_check_right")
+        val DOUBLE_CHECK_COUNTS = stringPreferencesKey("double_check_counts")
+        val KEPT_RIGHT = stringPreferencesKey("kept_right")
         val TIPS_ON = booleanPreferencesKey("tips_on")
         val NEW_OFF_AT = stringPreferencesKey("new_pointers_off_at")
         val TIPS_SEEN = stringSetPreferencesKey("tips_seen")
@@ -253,6 +255,7 @@ class SettingsRepository @Inject constructor(
                 Keys.PROGRESS_REPORTS, Keys.PROGRESS_UNSEEN, Keys.PROGRESS_CHECKED, Keys.LIVE_CARD_ACCOUNTS,
                 Keys.STATEMENT_GAPS_OK, Keys.PRICE_RISES_SEEN, Keys.BUDGET_SUGGESTIONS_SEEN,
                 Keys.STATEMENT_ACCOUNTS, Keys.DEFAULT_ACCOUNT_ID, Keys.BALANCE_GAPS, Keys.DOUBLE_CHECK_RIGHT,
+                Keys.DOUBLE_CHECK_COUNTS, Keys.KEPT_RIGHT,
             ).forEach { prefs.remove(it) }
         }
     }
@@ -278,6 +281,8 @@ class SettingsRepository @Inject constructor(
             if (prefs[Keys.DEFAULT_ACCOUNT_ID] in accountIds) prefs.remove(Keys.DEFAULT_ACCOUNT_ID)
             prefs.remove(Keys.LAST_RESORT_UNDO)
             prefs.remove(Keys.LAST_RESORT_SUMMARY)
+            prefs.remove(Keys.KEPT_RIGHT)
+            prefs.remove(Keys.DOUBLE_CHECK_COUNTS)
             val gaps = readGaps(prefs[Keys.BALANCE_GAPS]).filterKeys { it !in accountIds }
             if (gaps.isEmpty()) prefs.remove(Keys.BALANCE_GAPS) else prefs[Keys.BALANCE_GAPS] = writeGaps(gaps)
         }
@@ -468,6 +473,29 @@ class SettingsRepository @Inject constructor(
 
     suspend fun unmarkDoubleCheckRight(key: String) {
         context.dataStore.edit { it[Keys.DOUBLE_CHECK_RIGHT] = it[Keys.DOUBLE_CHECK_RIGHT].orEmpty() - key }
+    }
+
+    /** How many things each person's double check has to look at, by person id: kept up in the background. */
+    val doubleCheckCounts: Flow<Map<Long, Int>> = preferences.map { prefs ->
+        readGaps(prefs[Keys.DOUBLE_CHECK_COUNTS]).mapNotNull { (id, count) -> count.toIntOrNull()?.let { id to it } }.toMap()
+    }
+
+    suspend fun setDoubleCheckCounts(counts: Map<Long, Int>) {
+        context.dataStore.edit { it[Keys.DOUBLE_CHECK_COUNTS] = writeGaps(counts.mapValues { (_, count) -> count.toString() }) }
+    }
+
+    /** Payments put away in the background, with why, until they've been seen: see KeepRightRepository. */
+    val keptRight: Flow<Map<Long, String>> = preferences.map { readGaps(it[Keys.KEPT_RIGHT]) }
+
+    suspend fun noteKeptRight(notes: List<Pair<Long, String>>) {
+        if (notes.isEmpty()) return
+        context.dataStore.edit { prefs ->
+            prefs[Keys.KEPT_RIGHT] = writeGaps(readGaps(prefs[Keys.KEPT_RIGHT]) + notes.map { (id, why) -> id to why.replace('\n', ' ') })
+        }
+    }
+
+    suspend fun clearKeptRight() {
+        context.dataStore.edit { it.remove(Keys.KEPT_RIGHT) }
     }
 
     /** What a person's double check pointed out and they said was right: see DoubleCheck. */

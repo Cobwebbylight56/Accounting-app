@@ -4,6 +4,7 @@ import com.rhys.financetracker.data.importer.StatementPriority
 import com.rhys.financetracker.data.importer.TransactionFingerprint
 import com.rhys.financetracker.data.local.entity.ImportBatchEntity
 import com.rhys.financetracker.data.local.entity.RecurringRuleEntity
+import com.rhys.financetracker.data.local.entity.StatementLineEntity
 import com.rhys.financetracker.data.local.entity.TransactionEntity
 import com.rhys.financetracker.domain.model.Frequency
 import com.rhys.financetracker.domain.model.RecordSource
@@ -103,8 +104,24 @@ object DoubleCheck {
         override val key: String,
     ) : Finding
 
+    /**
+     * On a statement that's kept, and not in the app. [putAway] is the same
+     * payment, here but put away, when it is.
+     */
+    data class LineMissing(
+        override val accountId: Long,
+        val line: StatementLineEntity,
+        val putAway: TransactionEntity?,
+        override val key: String,
+    ) : Finding
+
     /** Counted in the app, but the statement for its date doesn't have it. */
-    data class NotOnStatement(override val accountId: Long, val payment: TransactionEntity) : Finding {
+    data class NotOnStatement(
+        override val accountId: Long,
+        val payment: TransactionEntity,
+        /** Statements kept, or proved by their balances, speak for every day it could have been. */
+        val sure: Boolean = false,
+    ) : Finding {
         override val key = "row:${payment.uid}"
     }
 
@@ -133,6 +150,10 @@ object DoubleCheck {
         val proven: List<Proven>,
         val payments: Int,
         val statements: Int,
+        /** Of those, how many the app has every line of. */
+        val statementsKept: Int,
+        /** Lines on them, each checked against the payments. */
+        val lines: Int,
         val from: LocalDate?,
         val to: LocalDate?,
     )
@@ -143,6 +164,9 @@ object DoubleCheck {
      * @param batchOf which import brought a payment in, by payment id.
      * @param rules regular payments that are running.
      * @param saidEmpty months said to have had no statement, by account id.
+     * @param lines every line of the statements that are kept.
+     * @param putAway payments that no longer count, on any account.
+     * @param maybeBills bills the app added that may be a payment the bank told of; see BillsTold.
      */
     fun check(
         accounts: List<Account>,
@@ -152,7 +176,11 @@ object DoubleCheck {
         rules: List<RecurringRuleEntity>,
         saidEmpty: Map<Long, Set<YearMonth>>,
         today: LocalDate,
+        lines: List<StatementLineEntity> = emptyList(),
+        putAway: List<TransactionEntity> = emptyList(),
+        maybeBills: List<BillsTold.Maybe> = emptyList(),
     ): CheckReport {
+        val linesOf = lines.groupBy { it.batchId }
         val batchById = batches.associateBy { it.id }
         val findings = mutableListOf<Finding>()
         val proven = mutableListOf<Proven>()
@@ -163,6 +191,7 @@ object DoubleCheck {
                 rows = rows.filter { it.accountId == account.id || it.transferAccountId == account.id }.sortedWith(compareBy({ it.date }, { it.id })),
                 batches = batches.filter { it.accountId == account.id },
                 importOf = { row -> batchOf[row.id]?.let(batchById::get) },
+                linesOf = linesOf,
             )
         }
 
@@ -181,7 +210,15 @@ object DoubleCheck {
             if (book.account.monthly) book.quietStretches(missing, proven, findings)
         }
         for (book in books) book.doubles(proven, paired, findings)
+        val theirIds = accounts.map { it.id }.toSet()
+        for (maybe in maybeBills) {
+            if (maybe.bank.accountId !in theirIds || maybe.guess.id in paired || maybe.bank.id in paired) continue
+            paired += maybe.guess.id
+            paired += maybe.bank.id
+            findings += Doubled(maybe.bank.accountId, keep = maybe.bank, extra = maybe.guess, sure = false)
+        }
         for (book in books) {
+            book.linesMissing(putAway.filter { it.accountId == book.account.id || it.transferAccountId == book.account.id }, findings)
             book.notOnStatement(proven, paired, findings)
             book.missingBills(rules, proven, findings)
             book.deletedSince(batchOf, findings)
@@ -194,6 +231,8 @@ object DoubleCheck {
             proven = proven,
             payments = theirs.size,
             statements = books.sumOf { it.batches.size },
+            statementsKept = books.sumOf { it.kept.size },
+            lines = books.sumOf { it.lines.size },
             from = theirs.minOfOrNull { it.date },
             to = theirs.maxOfOrNull { it.date },
         )
@@ -207,6 +246,7 @@ object DoubleCheck {
         is NoStatements -> 2
         is OnTwoAccounts -> 3
         is Doubled -> if (finding.sure) 4 else 5
+        is LineMissing -> 3
         is NotOnStatement -> 6
         is BillMissing -> 7
         is DeletedSince -> 8
@@ -232,7 +272,56 @@ object DoubleCheck {
         val rows: List<TransactionEntity>,
         val batches: List<ImportBatchEntity>,
         val importOf: (TransactionEntity) -> ImportBatchEntity?,
+        linesOf: Map<Long, List<StatementLineEntity>>,
     ) {
+        /** This account's statements the app has every line of. */
+        val kept: List<ImportBatchEntity> = batches.filter { linesOf[it.id].orEmpty().isNotEmpty() }
+
+        /** What they say, each line once. */
+        val lines: List<StatementLineEntity> = StatementMatch.once(kept.map { linesOf.getValue(it.id) })
+
+        private val matched = StatementMatch.match(account.id, lines, rows)
+
+        /** Days a kept statement speaks for whole, give or take what's still on its way at the end of it. */
+        private fun isKept(date: LocalDate) = kept.any { b ->
+            b.firstDate != null && b.lastDate != null && !date.isBefore(b.firstDate) && !date.isAfter(b.lastDate.minusDays(SETTLE_DAYS))
+        }
+
+        /** Payments with no line of their own. */
+        private val left = matched.paymentsLeft.map { it.id }.toSet()
+
+        /** Every day statements that are kept speak for, one running into the next. */
+        private val keptDays: List<ClosedRange<LocalDate>> = buildList {
+            for (b in kept.filter { it.firstDate != null && it.lastDate != null }.sortedBy { it.firstDate }) {
+                val last = lastOrNull()
+                if (last != null && !b.firstDate!!.isAfter(last.endInclusive.plusDays(BETWEEN_DAYS))) {
+                    this[lastIndex] = last.start..maxOf(last.endInclusive, b.lastDate!!)
+                } else {
+                    add(b.firstDate!!..b.lastDate!!)
+                }
+            }
+        }
+
+        /** Whether the days around [row] are all covered, with no line left over that could be it. */
+        private fun isSpokenFor(row: TransactionEntity, proven: List<Proven>): Boolean {
+            val from = row.date.minusDays(AROUND_BEFORE)
+            val to = row.date.plusDays(AROUND_AFTER)
+            val whole = keptDays.any { !from.isBefore(it.start) && !to.isAfter(it.endInclusive) } ||
+                proven.any { it.accountId == account.id && from.isAfter(it.from) && !to.isAfter(it.to) }
+            return whole && matched.linesLeft.none { it.date in from..to && StatementMatch.effect(it) == effect(row, account.id) }
+        }
+
+        /** Lines no payment here answers for: never added, or gone since. */
+        fun linesMissing(putAway: List<TransactionEntity>, findings: MutableList<Finding>) {
+            val away = StatementMatch.match(account.id, matched.linesLeft, putAway).payments
+            for (line in matched.linesLeft) {
+                findings += LineMissing(
+                    account.id, line, away[line],
+                    key = "line:${account.uid}:${line.date}:${StatementMatch.effect(line)}:${TransactionFingerprint.normaliseDescription(line.description)}",
+                )
+            }
+        }
+
         /**
          * What this account's own statements say. A move read off the other
          * account's statement sits on this one too, and says nothing about
@@ -430,6 +519,8 @@ object DoubleCheck {
             // Two goes of one regular payment are two payments.
             if (a.recurringRuleId != null && a.recurringRuleId == b.recurringRuleId && gap > 0) return null
             val agree = StatementPriority.payeesAgree(a.description, b.description)
+            // Each with a line of its own on the statement: two payments.
+            if (a.id !in left && b.id !in left && isKept(a.date) && isKept(b.date)) return null
             // A move, and the same money told again from the other side.
             val moveAndTold = (a.type == TransactionType.TRANSFER) != (b.type == TransactionType.TRANSFER)
             if (!agree && !(moveAndTold && gap <= NEAR_DAYS)) return null
@@ -485,9 +576,18 @@ object DoubleCheck {
         // ------------------------------------------------------- not on them
 
         fun notOnStatement(proven: List<Proven>, paired: Set<Long>, findings: MutableList<Finding>) {
-            rows.filter { it.accountId == account.id && !fromStatement(it) && it.id !in paired && isCovered(it.date, proven) }
+            rows.filter { it.accountId == account.id && it.id !in paired }
+                .filter { row ->
+                    when {
+                        // On a line of a statement that's kept: there it is.
+                        row.id !in left -> false
+                        // The statement for that day is kept, and hasn't it.
+                        isKept(row.date) -> true
+                        else -> !fromStatement(row) && isCovered(row.date, proven)
+                    }
+                }
                 .sortedByDescending { it.date }
-                .forEach { findings += NotOnStatement(account.id, it) }
+                .forEach { findings += NotOnStatement(account.id, it, sure = isSpokenFor(it, proven)) }
         }
 
         fun missingBills(rules: List<RecurringRuleEntity>, proven: List<Proven>, findings: MutableList<Finding>) {
@@ -516,7 +616,8 @@ object DoubleCheck {
 
         fun deletedSince(batchOf: Map<Long, Long>, findings: MutableList<Finding>) {
             val left = batchOf.values.groupingBy { it }.eachCount()
-            for (batch in batches) {
+            // Where the lines are kept, each one gone is named: see linesMissing.
+            for (batch in batches - kept.toSet()) {
                 val gone = batch.rowsAdded - (left[batch.id] ?: 0)
                 if (gone > 0) findings += DeletedSince(account.id, batch.fileName, gone, "gone:${batch.importedAt}:$gone")
             }
@@ -550,6 +651,10 @@ object DoubleCheck {
 
     /** Months looked back over: all of them. */
     private const val WHOLE_HISTORY = 1_200L
+
+    /** The days a payment could really have gone out on, around the one it's down for. */
+    private const val AROUND_BEFORE = 4L
+    private const val AROUND_AFTER = 10L
 
     /** How long a card payment can take to reach the statement. */
     private const val SETTLE_DAYS = 5L

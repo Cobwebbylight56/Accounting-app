@@ -131,6 +131,7 @@ class VisionShotsTest {
         val read = com.rhys.financetracker.domain.model.RecordSource.STATEMENT
         val typed = com.rhys.financetracker.domain.model.RecordSource.MANUAL
         val alert = com.rhys.financetracker.domain.model.RecordSource.LIVE
+        val lines = statementLines()
         com.rhys.financetracker.ui.people.DoubleCheckResult(
             result = com.rhys.financetracker.data.repository.PersonDoubleCheck(
                 personName = "Sam",
@@ -141,16 +142,49 @@ class VisionShotsTest {
                         com.rhys.financetracker.domain.report.DoubleCheck.Doubled(
                             1, paid(1, "VIRGIN MEDIA PAYMENTS 9981", 4_650, day(9, 11), read), paid(2, "Virgin media", 4_650, day(9, 9), typed), true,
                         ),
+                        com.rhys.financetracker.domain.report.DoubleCheck.LineMissing(1, lines[1], null, "l"),
                         com.rhys.financetracker.domain.report.DoubleCheck.NotOnStatement(1, paid(3, "HOTEL DEPOSIT", 9_000, day(9, 10), alert)),
                     ),
                     proven = listOf(com.rhys.financetracker.domain.report.DoubleCheck.Proven(1, day(1, 30), day(8, 31))),
-                    payments = 412, statements = 11, from = day(1, 2), to = day(9, 30),
+                    payments = 412, statements = 11, statementsKept = 9, lines = 388, from = day(1, 2), to = day(9, 30),
                 ),
                 accountNames = mapOf(1L to "Current account", 2L to "Zopa card"),
                 checked = listOf(com.rhys.financetracker.domain.report.DoubleCheck.Account(1, "a", "Current account", true), com.rhys.financetracker.domain.report.DoubleCheck.Account(2, "b", "Zopa card", true)),
                 statementNotes = emptyMap(),
             ),
             onOpenAccount = {}, onOpenPayment = {}, onImportFor = {}, onPutAway = { _, _ -> }, onRight = {}, onNoteRight = {},
+        )
+    }
+
+    private fun statementLines(): List<com.rhys.financetracker.data.local.entity.StatementLineEntity> {
+        fun line(id: Long, day: Int, what: String, pence: Long, isIn: Boolean = false) = com.rhys.financetracker.data.local.entity.StatementLineEntity(
+            id = id, batchId = 1, position = id.toInt(), date = java.time.LocalDate.of(2026, 9, day), amountMinor = pence, isIn = isIn, description = what,
+        )
+        return listOf(
+            line(1, 1, "RENT", 65_000), line(2, 4, "TESCO STORES 3012", 4_210), line(3, 11, "VIRGIN MEDIA PAYMENTS 9981", 4_650),
+            line(4, 18, "NBS PERSONAL LOAN", 22_201), line(5, 25, "BGC ACME LTD SALARY", 185_000, isIn = true), line(6, 28, "COSTA LEEDS 221", 450),
+        )
+    }
+
+    @Test fun statementDark() = shoot("16-statement-dark", ThemeMode.DARK) { Statement() }
+
+    @Test fun statementLight() = shoot("17-statement-light", ThemeMode.LIGHT) { Statement() }
+
+    /** One kept statement, line by line. */
+    @Composable
+    private fun Statement() {
+        val lines = statementLines()
+        com.rhys.financetracker.ui.statements.StatementContent(
+            state = com.rhys.financetracker.ui.statements.StatementState(
+                isLoading = false, accountName = "Current account",
+                batch = com.rhys.financetracker.data.local.entity.ImportBatchEntity(
+                    id = 1, accountId = 1, fileName = "Statement September 2026.pdf", importedAt = 1, firstDate = lines.first().date, lastDate = lines.last().date,
+                    rowsAdded = 6, rowsUpdated = 0, balanceBeforeMinor = null, balanceDateBefore = null, balanceAfterMinor = null, balanceDateAfter = null,
+                ),
+                lines = lines.map { it to it.id.takeIf { id -> id != 2L } },
+                file = java.io.File("statement.pdf"),
+            ),
+            onOpenPayment = {}, onOpenFile = {},
         )
     }
 

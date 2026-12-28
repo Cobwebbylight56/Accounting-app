@@ -628,10 +628,33 @@ object Migrations {
         com.rhys.financetracker.data.sync.SyncTriggers.install(db)
     }
 
+    /** Version 20 keeps what each statement said, line by line, and its file. */
+    val MIGRATION_19_20 = Migration(19, 20) { db ->
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS `statement_lines` (" +
+                "`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                "`batch_id` INTEGER NOT NULL, " +
+                "`position` INTEGER NOT NULL, " +
+                "`date` TEXT NOT NULL, " +
+                "`amount_minor` INTEGER NOT NULL, " +
+                "`is_in` INTEGER NOT NULL, " +
+                "`description` TEXT NOT NULL, " +
+                "`balance_minor` INTEGER, " +
+                "FOREIGN KEY(`batch_id`) REFERENCES `import_batches`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE)",
+        )
+        db.execSQL("CREATE INDEX IF NOT EXISTS `index_statement_lines_batch_id` ON `statement_lines` (`batch_id`)")
+        // Only when missing: a database wound back by hand still has it.
+        val has = db.query("PRAGMA table_info(`import_batches`)").use { cursor ->
+            val name = cursor.getColumnIndex("name")
+            generateSequence { if (cursor.moveToNext()) cursor.getString(name) else null }.any { it == "stored_file" }
+        }
+        if (!has) db.execSQL("ALTER TABLE `import_batches` ADD COLUMN `stored_file` TEXT")
+    }
+
     val ALL: Array<Migration> = arrayOf(
         MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7,
         MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13,
         MIGRATION_13_14, MIGRATION_14_15, MIGRATION_15_16, MIGRATION_16_17,
-        MIGRATION_17_18, MIGRATION_18_19,
+        MIGRATION_17_18, MIGRATION_18_19, MIGRATION_19_20,
     )
 }

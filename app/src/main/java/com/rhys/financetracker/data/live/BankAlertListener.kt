@@ -27,6 +27,7 @@ import kotlinx.coroutines.launch
 class BankAlertListener : NotificationListenerService() {
 
     @Inject lateinit var livePayments: LivePaymentRepository
+    @Inject lateinit var workScheduler: com.rhys.financetracker.work.WorkScheduler
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
@@ -77,6 +78,7 @@ class BankAlertListener : NotificationListenerService() {
                 packageManager.getApplicationLabel(packageManager.getApplicationInfo(app, 0)).toString()
             }.getOrDefault(BankApps.bankName(app) ?: app)
             runCatching { livePayments.record(app, label, title, text, posted.postTime) }
+                .onSuccess { if (it == LivePaymentRepository.Outcome.ADDED) workScheduler.sortSoon() }
                 .onFailure { Log.w(TAG, "Could not add a payment from an alert", it) }
         }
     }

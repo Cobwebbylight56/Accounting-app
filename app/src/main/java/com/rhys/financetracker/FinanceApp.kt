@@ -69,6 +69,7 @@ class FinanceApp : Application(), Configuration.Provider {
             workScheduler.scheduleAll()
             // Never allowed to stop the app starting; it tries again next time.
             runCatching { tidyUp.resortIfRulesChanged() }
+            workScheduler.sortSoon()
         }
     }
 }

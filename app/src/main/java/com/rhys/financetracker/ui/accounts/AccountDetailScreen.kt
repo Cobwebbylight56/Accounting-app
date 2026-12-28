@@ -279,6 +279,7 @@ fun AccountDetailScreen(
     onBack: () -> Unit,
     onEdit: (Long) -> Unit,
     onImportStatement: (Long) -> Unit,
+    onOpenStatement: (Long) -> Unit,
     onOpenTransaction: (Long) -> Unit,
     onOpenLedger: () -> Unit,
     viewModel: AccountDetailViewModel = hiltViewModel(),
@@ -359,7 +360,7 @@ fun AccountDetailScreen(
                 item { CardMonthsCard(state.cardMonths) }
             }
 
-            item { StatementsCard(state = state, onUndo = { undoing = it }) }
+            item { StatementsCard(state = state, onOpen = { onOpenStatement(it.batch.id) }, onUndo = { undoing = it }) }
 
             if (state.monthEnds.isNotEmpty()) {
                 item { MonthEndsCard(state.monthEnds, owed = state.isOwed) }
@@ -471,7 +472,7 @@ private fun BalanceHeader(item: AccountWithBalance) {
 }
 
 @Composable
-private fun StatementsCard(state: AccountDetailState, onUndo: (ImportBatchWithRemaining) -> Unit) {
+private fun StatementsCard(state: AccountDetailState, onOpen: (ImportBatchWithRemaining) -> Unit, onUndo: (ImportBatchWithRemaining) -> Unit) {
     SectionCard(
         title = "Statements",
         subtitle = when {
@@ -492,12 +493,12 @@ private fun StatementsCard(state: AccountDetailState, onUndo: (ImportBatchWithRe
         }
         if (state.imports.isEmpty()) {
             Text(
-                text = "Statements imported from now on are listed here, each with a way to take it back out.",
+                text = "Statements imported from now on are kept and listed here. Tap one to see every line, or take it back out.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
-        state.imports.forEach { batch -> ImportRow(batch, onUndo = { onUndo(batch) }) }
+        state.imports.forEach { batch -> ImportRow(batch, onOpen = { onOpen(batch) }, onUndo = { onUndo(batch) }) }
     }
 }
 
@@ -527,11 +528,11 @@ private fun MonthChip(cover: MonthCover) {
 }
 
 @Composable
-private fun ImportRow(item: ImportBatchWithRemaining, onUndo: () -> Unit) {
+private fun ImportRow(item: ImportBatchWithRemaining, onOpen: () -> Unit, onUndo: () -> Unit) {
     val batch = item.batch
     val when_ = Instant.ofEpochMilli(batch.importedAt).atZone(ZoneId.systemDefault()).toLocalDate()
     Row(modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-        Column(modifier = Modifier.weight(1f)) {
+        Column(modifier = Modifier.weight(1f).clickable(onClickLabel = "Open statement", onClick = onOpen)) {
             Text(batch.fileName, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(
                 text = listOfNotNull(
@@ -542,6 +543,7 @@ private fun ImportRow(item: ImportBatchWithRemaining, onUndo: () -> Unit) {
                     },
                     "${batch.rowsAdded} added" + if (batch.rowsUpdated > 0) ", ${batch.rowsUpdated} updated" else "",
                     "imported ${DateUtils.formatShort(when_)}",
+                    if (item.lineCount > 0) "kept" else "not kept: import again",
                 ).joinToString(" · "),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,

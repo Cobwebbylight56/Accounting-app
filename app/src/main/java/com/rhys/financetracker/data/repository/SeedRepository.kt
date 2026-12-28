@@ -301,6 +301,7 @@ class SeedRepository @Inject constructor(
         database.recurringRuleDao().deleteAll()
         database.savingsGoalDao().deleteAll()
         database.monthlySnapshotDao().deleteAll()
+        // Its statements, and every line of them, go with each account.
         database.accountDao().deleteAll()
         database.categoryDao().deleteAll()
         database.personDao().deleteAll()

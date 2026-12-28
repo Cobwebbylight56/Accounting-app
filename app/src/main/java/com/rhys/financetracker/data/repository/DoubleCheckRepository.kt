@@ -4,11 +4,18 @@ import androidx.room.withTransaction
 import com.rhys.financetracker.core.result.AppResult
 import com.rhys.financetracker.core.result.runCatchingApp
 import com.rhys.financetracker.core.time.DateUtils
+import com.rhys.financetracker.data.importer.MerchantCategoriser
+import com.rhys.financetracker.data.importer.SpreadsheetImporter
+import com.rhys.financetracker.data.importer.TransactionFingerprint
 import com.rhys.financetracker.data.local.AppDatabase
+import com.rhys.financetracker.data.local.entity.ImportBatchEntryEntity
 import com.rhys.financetracker.data.local.entity.TransactionEntity
 import com.rhys.financetracker.data.prefs.SettingsRepository
 import com.rhys.financetracker.di.IoDispatcher
+import com.rhys.financetracker.domain.model.CategoryKind
 import com.rhys.financetracker.domain.model.RecordSource
+import com.rhys.financetracker.domain.model.TransactionType
+import com.rhys.financetracker.domain.report.BillsTold
 import com.rhys.financetracker.domain.report.DoubleCheck
 import com.rhys.financetracker.domain.report.StatementGaps
 import java.time.Instant
@@ -75,20 +82,26 @@ class DoubleCheckRepository @Inject constructor(
                 DateUtils.parseYearMonthKey(key.substringAfter(':'))?.let { account to it }
             }.groupBy({ it.first }, { it.second }).mapValues { (_, months) -> months.toSet<YearMonth>() }
 
+            val (counted, putAway) = database.transactionDao().getAll().partition { !it.isArchived }
+            val right = settingsRepository.doubleCheckRight.first()
+            val rules = database.recurringRuleDao().getAllActive()
+            val names = everyAccount.associate { it.id to it.name }
             val report = DoubleCheck.check(
                 accounts = theirs,
-                rows = database.transactionDao().getAll().filter { !it.isArchived },
+                rows = counted,
                 batches = database.importBatchDao().getAll(),
                 batchOf = database.importBatchDao().getAllEntries().associate { it.transactionId to it.batchId },
-                rules = database.recurringRuleDao().getAllActive(),
+                rules = rules,
                 saidEmpty = said,
                 today = today,
+                lines = database.importBatchDao().getAllLines(),
+                putAway = putAway,
+                maybeBills = BillsTold.plan(counted, rules, names, saidRight(right), today).maybes,
             )
-            val right = settingsRepository.doubleCheckRight.first()
             PersonDoubleCheck(
                 personName = person.name,
                 report = report.copy(findings = report.findings.filter { it.key !in right }),
-                accountNames = everyAccount.associate { it.id to it.name },
+                accountNames = names,
                 checked = theirs,
                 statementNotes = settingsRepository.balanceGaps.first().filterKeys { it in ids },
             )
@@ -156,6 +169,41 @@ class DoubleCheckRepository @Inject constructor(
         }
     }
 
+    /**
+     * Puts a statement's line into the app: the payment that was put away, or
+     * a new one, filed as an import would file it and tied to its statement.
+     */
+    suspend fun add(missing: DoubleCheck.LineMissing): AppResult<Unit> = withContext(ioDispatcher) {
+        runCatchingApp("Could not add that") {
+            val now = Instant.now().toEpochMilli()
+            val transactions = database.transactionDao()
+            val away = missing.putAway?.let { transactions.getById(it.id) }?.takeIf { it.isArchived }
+            if (away != null) {
+                transactions.setArchived(away.id, false, now)
+                return@runCatchingApp
+            }
+            val line = missing.line
+            val type = if (line.isIn) TransactionType.INCOME else TransactionType.EXPENSE
+            val learned = MerchantCategoriser.learnedFrom(
+                transactions.getUserFiledDescriptions(SpreadsheetImporter.LEARNED_PAYEE_LIMIT).map { it.description to it.categoryName },
+            )
+            val category = MerchantCategoriser.categoryFor(line.description, type, learned)?.let { name ->
+                (listOf(CategoryKind.SAVING, CategoryKind.CASH, CategoryKind.TRANSFER) + if (line.isIn) CategoryKind.INCOME else CategoryKind.EXPENSE)
+                    .firstNotNullOfOrNull { database.categoryDao().getByNameAndKind(name, it) }
+            }
+            database.withTransaction {
+                val id = transactions.insert(
+                    TransactionEntity(
+                        amountMinor = line.amountMinor, type = type, date = line.date, description = line.description,
+                        accountId = missing.accountId, categoryId = category?.id, source = RecordSource.STATEMENT,
+                        importHash = TransactionFingerprint.of(missing.accountId, line.date, line.amountMinor, type, line.description),
+                    ),
+                )
+                database.importBatchDao().insertEntries(listOf(ImportBatchEntryEntity(batchId = line.batchId, transactionId = id)))
+            }
+        }
+    }
+
     /** "It's right": not pointed out again. */
     suspend fun itsRight(finding: DoubleCheck.Finding) {
         if (finding is DoubleCheck.MissingMonths) {
@@ -177,6 +225,9 @@ class DoubleCheckRepository @Inject constructor(
     suspend fun statementNoteRight(accountId: Long) = settingsRepository.setBalanceGap(accountId, null)
 
     companion object {
+        /** The payments somebody has said are right, by uid, from the keys those are remembered under. */
+        internal fun saidRight(keys: Set<String>): Set<String> = keys.filter { it.startsWith("row:") }.map { it.removePrefix("row:") }.toSet()
+
         /** The payment kept, with whatever the extra copy knew that it didn't. */
         internal fun merged(keep: TransactionEntity, extra: TransactionEntity): TransactionEntity {
             // Filed by hand beats filed by the app. A move keeps its own

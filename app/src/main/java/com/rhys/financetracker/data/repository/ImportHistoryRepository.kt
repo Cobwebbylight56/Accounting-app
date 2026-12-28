@@ -31,12 +31,34 @@ class ImportHistoryRepository @Inject constructor(
     private val batchDao: ImportBatchDao,
     private val transactionDao: TransactionDao,
     private val accountDao: AccountDao,
+    private val store: com.rhys.financetracker.data.statements.StatementStore,
 ) {
+
+    /** One line of a statement as read; see StatementLineEntity. */
+    data class Line(val date: LocalDate, val amountMinor: Long, val isIn: Boolean, val description: String, val balanceMinor: Long?)
+
+    /** The lines kept of one statement. */
+    suspend fun linesOf(batchId: Long): List<com.rhys.financetracker.data.local.entity.StatementLineEntity> = batchDao.linesOf(batchId)
+
+    suspend fun get(batchId: Long): ImportBatchEntity? = batchDao.getById(batchId)
+
+    /** The statement's own file, when it was kept. */
+    fun fileOf(batch: ImportBatchEntity): java.io.File? = batch.storedFile?.let(store::file)
+
+    /** Clears out files whose statement has gone. */
+    suspend fun clearUpFiles() = store.clearUp(batchDao.storedFiles())
 
     fun observeForAccount(accountId: Long): Flow<List<ImportBatchWithRemaining>> =
         batchDao.observeForAccount(accountId)
 
-    /** Records an import of [fileName] into [accountId] and the payments it added. */
+    /**
+     * Records an import of [fileName] into [accountId], the payments it added,
+     * every line it had, and its file kept as [storedFile].
+     *
+     * One imported before the app kept these, and now again, adds nothing
+     * new: its lines and file go with the import already listed. So does the
+     * same file a second time.
+     */
     suspend fun record(
         accountId: Long,
         fileName: String,
@@ -46,7 +68,24 @@ class ImportHistoryRepository @Inject constructor(
         lastDate: LocalDate?,
         balanceBefore: Pair<Long, LocalDate>?,
         balanceAfter: Pair<Long, LocalDate>?,
+        lines: List<Line> = emptyList(),
+        storedFile: String? = null,
     ): Long = database.withTransaction {
+        if (addedIds.isEmpty() && firstDate != null && lastDate != null) {
+            val before = batchDao.forStretch(accountId, firstDate, lastDate)
+            val same = before.firstOrNull { batchDao.countLines(it.id) == 0 } ?: before.firstOrNull()
+            if (same != null) {
+                if (lines.isNotEmpty()) {
+                    batchDao.deleteLines(same.id)
+                    keepLines(same.id, lines)
+                }
+                if (storedFile != null) {
+                    same.storedFile?.let(store::delete)
+                    batchDao.setStoredFile(same.id, storedFile)
+                }
+                return@withTransaction same.id
+            }
+        }
         val id = batchDao.insert(
             ImportBatchEntity(
                 accountId = accountId,
@@ -60,12 +99,23 @@ class ImportHistoryRepository @Inject constructor(
                 balanceDateBefore = balanceBefore?.second,
                 balanceAfterMinor = balanceAfter?.first,
                 balanceDateAfter = balanceAfter?.second,
+                storedFile = storedFile,
             ),
         )
+        keepLines(id, lines)
         addedIds.chunked(BATCH).forEach { chunk ->
             batchDao.insertEntries(chunk.map { ImportBatchEntryEntity(batchId = id, transactionId = it) })
         }
         id
+    }
+
+    private suspend fun keepLines(batchId: Long, lines: List<Line>) {
+        lines.mapIndexed { i, line ->
+            com.rhys.financetracker.data.local.entity.StatementLineEntity(
+                batchId = batchId, position = i, date = line.date, amountMinor = line.amountMinor, isIn = line.isIn,
+                description = line.description, balanceMinor = line.balanceMinor,
+            )
+        }.chunked(BATCH).forEach { batchDao.insertLines(it) }
     }
 
     /**
@@ -98,6 +148,7 @@ class ImportHistoryRepository @Inject constructor(
                     restored = true
                 }
                 batchDao.delete(batchId)
+                batch.storedFile?.let(store::delete)
                 UndoneImport(removed = ids.size, balanceRestored = restored)
             }
         }

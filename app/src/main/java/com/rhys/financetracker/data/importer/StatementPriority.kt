@@ -143,7 +143,8 @@ object StatementPriority {
      */
     private fun sameDirection(entry: ExistingEntry, type: TransactionType): Boolean =
         entry.type == type ||
-            (entry.source == RecordSource.LIVE && entry.type == TransactionType.TRANSFER && type == TransactionType.EXPENSE)
+            // Or one the app added for a bill paid into a loan, a card or a saver.
+            ((entry.source == RecordSource.LIVE || entry.scheduled) && entry.type == TransactionType.TRANSFER && type == TransactionType.EXPENSE)
 
     /**
      * True when [entry] is one the app added on a regular payment's day and
