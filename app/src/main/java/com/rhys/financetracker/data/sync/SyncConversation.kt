@@ -23,16 +23,19 @@ import org.json.JSONObject
  *
  * Each message is a type, a JSON header, and a body of the length the
  * header gives. Both say HELLO: who they are, which version of the app, what
- * their clock says, and a number made up for this conversation. Syncing,
- * each then proves it holds the secret from pairing, in an answer that only
- * fits this link, this direction and these two numbers. Until that's
- * checked nothing about the household is sent, and nothing else is listened
- * to. Then each sends its household, merges the other's, asks for the
- * receipt pictures it hasn't got, and says when it's done.
+ * their clock says, and the promise of a key. Then each shows its KEY, and
+ * from there every message is sealed with the lock the two keys make (see
+ * SyncLock); an unsealed one is no longer listened to.
  *
- * Pairing, the four digits both people checked stand in for the proof, and
- * the household goes one way. The pair is only kept once the other phone
- * says the household is in.
+ * Syncing, the secret from pairing goes into the lock, so a phone without it
+ * can't seal a READY this one can open. Pairing, both people check the six
+ * digits the lock gives, and each phone says YES. Until then nothing about
+ * the household is sent, and nothing else is listened to. Then each sends
+ * its household, merges the other's, asks for the receipt pictures it hasn't
+ * got, and says when it's done.
+ *
+ * Pairing, the household goes one way. The pair is only kept once the other
+ * phone says the household is in.
  */
 class SyncConversation(
     private val mode: PhoneSync.Mode,
@@ -44,6 +47,8 @@ class SyncConversation(
     private val link: String,
     private val now: () -> Long,
     private val working: (String) -> Unit,
+    /** Pairing: shows the digits to be checked, and the other phone's name. Answered by [digitsMatch] or [digitsDiffer]. */
+    private val confirm: (digits: String, otherName: String) -> Unit,
 ) {
 
     /** This phone, as it introduces itself. [dataVersion] is the database's: both must hold the same shape of record. */
@@ -52,7 +57,6 @@ class SyncConversation(
     /** Who this phone is paired with, and the secret they share. */
     interface Keys {
         val pairedDevice: String?
-        fun newSecret(): String
         fun pair(device: String, name: String, secret: String)
 
         /** Holding the secret, shown for [words]; null when not paired. */
@@ -79,16 +83,29 @@ class SyncConversation(
     /** Said to the person holding the phone. */
     class Stopped(message: String) : Exception(message)
 
-    /** A message on its way out: [open] gives its bytes, read once it's its turn. After the [last] there are no more. */
-    class Outgoing(val last: Boolean = false, val open: () -> InputStream)
+    /**
+     * A message on its way out: [open] gives its bytes, sealed as they're read,
+     * once it's its turn. A [short] one can be sent in one go. After the [last]
+     * there are no more.
+     */
+    class Outgoing(val last: Boolean = false, val short: Boolean = false, val open: () -> InputStream)
 
     /** What to send, in order. Taken one at a time, each sent before the next. */
     val outbox = Channel<Outgoing>(Channel.UNLIMITED)
 
-    private val myNumber = SyncIds.newUid()
+    private val handshake = SyncLock.Handshake()
+    private var myHello = ""
     private var theirs: Hello? = null
+
+    /** Once there's a lock, everything is sealed, both ways. */
+    private var lock: SyncLock? = null
+
+    /** Pairing: whether the digits were said to match, on each phone. */
+    private var yesHere = false
+    private var yesThere = false
+
+    /** The other phone is the one meant: it has the secret, or both people checked the digits. */
     private var verified = false
-    private var secret: String? = null
     private var asked: Set<String> = emptySet()
     private var gotAll = false
     private var sentAll = false
@@ -103,34 +120,59 @@ class SyncConversation(
     var otherFinished = false
         private set
 
-    private data class Hello(val device: String, val name: String, val number: String)
+    private class Hello(val device: String, val name: String, val promise: String, val said: String)
 
-    fun begin() = send(
-        HELLO,
-        JSONObject().put("protocol", PROTOCOL).put("data", me.dataVersion).put("mode", mode.name)
-            .put("device", me.device).put("name", me.name).put("number", myNumber).put("clock", now()),
-    )
+    fun begin() {
+        val hello = JSONObject().put("protocol", PROTOCOL).put("data", me.dataVersion).put("mode", mode.name)
+            .put("device", me.device).put("name", me.name).put("promise", handshake.promise).put("clock", now())
+        myHello = send(HELLO, hello)
+    }
 
     /** One message from the other phone; they have to be given in the order they came. */
     suspend fun receive(stream: InputStream) {
-        val input = DataInputStream(stream)
-        val type = input.readUTF()
-        val header = JSONObject(input.readUTF())
-        when (type) {
-            HELLO -> return hello(header)
-            PROOF -> return proved(header)
+        val plain = lock?.unseal(stream) ?: stream
+        try {
+            listen(DataInputStream(plain))
+            // To its end, so a message cut short is noticed and the next one's count is right.
+            val rest = ByteArray(8 * 1024)
+            while (plain.read(rest) >= 0) Unit
+        } catch (broken: SyncLock.Broken) {
+            throw Stopped(
+                when {
+                    verified -> "Something the other phone sent was changed or damaged on the way, so it stopped. Try again with the two close together."
+                    mode == PhoneSync.Mode.SYNC -> "The other phone couldn't prove it's the paired one, so nothing was sent. If you've paired either phone again since, pair these two again."
+                    else -> NOT_PRIVATE
+                },
+            )
         }
-        // 2.16 opened pairing without saying hello.
-        if (theirs == null) throw Stopped(DIFFERENT_VERSIONS)
-        // From here on it's the household: only with the phone it's meant for.
-        if (!verified) throw Stopped("The other phone hasn't shown it's the right one, so nothing was sent.")
+    }
+
+    private suspend fun listen(input: DataInputStream) {
+        val type = input.readUTF()
+        val said = input.readUTF()
+        val header = JSONObject(said)
+        if (lock == null) {
+            when (type) {
+                HELLO -> hello(header, said)
+                KEY -> agree(header.optString("key"))
+                // 2.16 opened pairing without saying hello.
+                else -> throw Stopped(if (theirs == null) DIFFERENT_VERSIONS else NOT_SHOWN)
+            }
+            return
+        }
         when (type) {
-            PAIR -> if (mode == PhoneSync.Mode.PAIR_JOIN) secret = header.optString("secret").ifBlank { null }
+            READY -> return ready()
+            YES -> return saidYes()
+            NO -> if (!verified) throw Stopped("The other phone said the codes don't match, so nothing was sent. Try again with the two close together.")
+        }
+        // From here on it's the household: only with the phone it's meant for.
+        if (!verified) throw Stopped(NOT_SHOWN)
+        when (type) {
             SNAPSHOT -> bring(unpacked(body(input, header, MAX_HOUSEHOLD)))
             ADOPTED -> {
                 // The household is in over there: now they're a pair.
                 val other = theirs ?: return
-                val shared = secret ?: return
+                val shared = lock?.pairSecret ?: return
                 if (mode == PhoneSync.Mode.PAIR_HOST) keys.pair(other.device, other.name, shared)
             }
             WANT -> give(JSONArray(String(body(input, header, MAX_NAMES))))
@@ -145,13 +187,13 @@ class SyncConversation(
 
     // ------------------------------------------------------------- who it is
 
-    private suspend fun hello(header: JSONObject) {
-        if (theirs != null) return
+    private fun hello(header: JSONObject, said: String) {
+        if (theirs != null) throw Stopped(NOT_PRIVATE)
         if (header.optInt("protocol") != PROTOCOL || header.optInt("data") != me.dataVersion) {
             throw Stopped(DIFFERENT_VERSIONS)
         }
-        val other = Hello(header.optString("device"), header.optString("name").ifBlank { "The other phone" }, header.optString("number"))
-        if (other.device == me.device || other.number == myNumber || other.number.isBlank()) {
+        val other = Hello(header.optString("device"), header.optString("name").ifBlank { "The other phone" }, header.optString("promise"), said)
+        if (other.device == me.device || other.promise == handshake.promise || other.promise.isBlank()) {
             throw Stopped("That's this phone answering itself, so nothing was sent.")
         }
         // Later changes win, by each phone's own clock.
@@ -159,48 +201,68 @@ class SyncConversation(
         if (apart >= MAX_CLOCK_MINUTES) {
             throw Stopped("The two phones' clocks are $apart minutes apart, so it can't tell which change came last. Set both to automatic time in Android's settings, then try again.")
         }
-        theirs = other
+        val theirMode = header.optString("mode")
         when (mode) {
-            PhoneSync.Mode.SYNC -> {
-                if (other.device != keys.pairedDevice || header.optString("mode") != mode.name) throw Stopped("That isn't the phone this one is paired with.")
-                val answer = keys.proof(words(me.device, other.device, myNumber, other.number)) ?: throw Stopped("This phone isn't paired any more. Pair the two again.")
-                send(PROOF, JSONObject().put("answer", answer))
-            }
-            PhoneSync.Mode.PAIR_HOST -> {
-                if (header.optString("mode") != PhoneSync.Mode.PAIR_JOIN.name) throw Stopped(BOTH_THE_SAME)
-                // Both people have said the digits match, or there'd be no link.
-                verified = true
-                val shared = keys.newSecret()
-                secret = shared
-                send(PAIR, JSONObject().put("secret", shared))
-                working("Sending the household…")
-                sendHousehold()
-            }
-            PhoneSync.Mode.PAIR_JOIN -> {
-                if (header.optString("mode") != PhoneSync.Mode.PAIR_HOST.name) throw Stopped(BOTH_THE_SAME)
-                verified = true
-                working("Waiting for the household…")
-            }
+            PhoneSync.Mode.SYNC -> if (other.device != keys.pairedDevice || theirMode != mode.name) throw Stopped("That isn't the phone this one is paired with.")
+            PhoneSync.Mode.PAIR_HOST -> if (theirMode != PhoneSync.Mode.PAIR_JOIN.name) throw Stopped(BOTH_THE_SAME)
+            PhoneSync.Mode.PAIR_JOIN -> if (theirMode != PhoneSync.Mode.PAIR_HOST.name) throw Stopped(BOTH_THE_SAME)
         }
+        theirs = other
+        // Only now, holding their promise, is this phone's key shown.
+        send(KEY, JSONObject().put("key", handshake.key))
     }
 
-    private suspend fun proved(header: JSONObject) {
-        if (mode != PhoneSync.Mode.SYNC || verified) return
-        val other = theirs ?: throw Stopped("The other phone didn't say who it is.")
-        val expected = keys.proof(words(other.device, me.device, other.number, myNumber))
-        val answer = header.optString("answer")
-        if (expected == null || !java.security.MessageDigest.isEqual(expected.toByteArray(), answer.toByteArray())) {
-            throw Stopped("The other phone couldn't prove it's the paired one, so nothing was sent. If you've paired either phone again since, pair these two again.")
+    private fun agree(theirKey: String) {
+        val other = theirs ?: throw Stopped(NOT_SHOWN)
+        val remembered: ((String) -> String)? = if (mode == PhoneSync.Mode.SYNC) {
+            { words -> keys.proof(words) ?: throw Stopped("This phone isn't paired any more. Pair the two again.") }
+        } else {
+            null
         }
+        val made = handshake.agree(link, myHello, other.said, other.promise, theirKey, remembered) ?: throw Stopped(NOT_PRIVATE)
+        lock = made
+        if (mode == PhoneSync.Mode.SYNC) send(READY, JSONObject()) else confirm(made.digits, other.name)
+    }
+
+    /** Syncing: it opened, so the other phone has the secret from pairing. */
+    private suspend fun ready() {
+        if (mode != PhoneSync.Mode.SYNC || verified) return
         verified = true
         working("Sending this phone's changes…")
         // Before anything of theirs goes in, so both start from what each had.
         sendHousehold()
     }
 
-    /** What an answer is given for: this link, this direction, these two numbers. An answer can't be sent back or passed on. */
-    private fun words(from: String, to: String, fromNumber: String, toNumber: String) =
-        listOf("sync", link, from, to, fromNumber, toNumber).joinToString("|")
+    /** Pairing: the person here says both screens show the same digits. */
+    suspend fun digitsMatch() {
+        if (mode == PhoneSync.Mode.SYNC || lock == null || yesHere) return
+        yesHere = true
+        send(YES, JSONObject())
+        if (!yesThere) working("Waiting for the other phone to say yes…")
+        pairIfAgreed()
+    }
+
+    /** Pairing: the digits differ, so nothing goes to that phone but this. */
+    fun digitsDiffer() {
+        if (lock != null && !yesHere) send(NO, JSONObject())
+    }
+
+    private suspend fun saidYes() {
+        if (mode == PhoneSync.Mode.SYNC) return
+        yesThere = true
+        pairIfAgreed()
+    }
+
+    private suspend fun pairIfAgreed() {
+        if (!yesHere || !yesThere || verified) return
+        verified = true
+        if (mode == PhoneSync.Mode.PAIR_HOST) {
+            working("Sending the household…")
+            sendHousehold()
+        } else {
+            working("Waiting for the household…")
+        }
+    }
 
     // --------------------------------------------------------- the household
 
@@ -219,7 +281,7 @@ class SyncConversation(
             PhoneSync.Mode.PAIR_HOST -> return
             PhoneSync.Mode.SYNC -> household.merge(json, me.device)
             PhoneSync.Mode.PAIR_JOIN -> {
-                val shared = secret ?: throw Stopped("The other phone didn't finish pairing. Try again.")
+                val shared = lock?.pairSecret ?: throw Stopped("The other phone didn't finish pairing. Try again.")
                 when (val adopted = household.adopt(json, me.device)) {
                     is AppResult.Failure -> throw Stopped(adopted.message)
                     is AppResult.Success -> {
@@ -276,25 +338,33 @@ class SyncConversation(
 
     // ------------------------------------------------------------- messages
 
-    private fun send(type: String, header: JSONObject, body: ByteArray = ByteArray(0)) {
-        val start = start(type, header.put("length", body.size.toLong()))
-        outbox.trySend(Outgoing(last = type == DONE) { SequenceInputStream(ByteArrayInputStream(start), ByteArrayInputStream(body)) })
+    /** Sends it, sealed once there's a lock, and gives the header as it was sent. */
+    private fun send(type: String, header: JSONObject, body: ByteArray = ByteArray(0)): String {
+        val said = header.put("length", body.size.toLong()).toString()
+        val start = start(type, said)
+        put(last = type == DONE, short = start.size + body.size <= SHORT) {
+            SequenceInputStream(ByteArrayInputStream(start), ByteArrayInputStream(body))
+        }
+        return said
+    }
+
+    private fun put(last: Boolean = false, short: Boolean = false, open: () -> InputStream) {
+        val seal = lock
+        outbox.trySend(Outgoing(last, short) { if (seal == null) open() else seal.seal(open()) })
     }
 
     private fun sendFile(wanted: String, file: File) {
         // Opened when its turn comes: a year of receipts isn't held in memory.
-        outbox.trySend(
-            Outgoing {
-                val start = start(FILE, JSONObject().put("for", wanted).put("name", file.name).put("length", file.length()))
-                SequenceInputStream(ByteArrayInputStream(start), file.inputStream())
-            },
-        )
+        put {
+            val start = start(FILE, JSONObject().put("for", wanted).put("name", file.name).put("length", file.length()).toString())
+            SequenceInputStream(ByteArrayInputStream(start), file.inputStream())
+        }
     }
 
-    private fun start(type: String, header: JSONObject): ByteArray = ByteArrayOutputStream().also { out ->
+    private fun start(type: String, header: String): ByteArray = ByteArrayOutputStream().also { out ->
         DataOutputStream(out).apply {
             writeUTF(type)
-            writeUTF(header.toString())
+            writeUTF(header)
             flush()
         }
     }.toByteArray()
@@ -331,8 +401,11 @@ class SyncConversation(
     }
 
     companion object {
-        /** Raised whenever the two phones would no longer understand each other. 2.16 was 1. */
-        const val PROTOCOL = 2
+        /** Raised whenever the two phones would no longer understand each other. 2.16 was 1, 2.17 and 2.18 were 2. */
+        const val PROTOCOL = 3
+
+        /** As much as goes in one go; anything longer is streamed. */
+        private const val SHORT = 16 * 1024
 
         private const val MAX_CLOCK_MINUTES = 5L
         private const val MAX_HOUSEHOLD = 100L * 1024 * 1024
@@ -340,12 +413,17 @@ class SyncConversation(
         private const val MAX_NAMES = 10L * 1024 * 1024
         private const val MAX_PICTURE = 60L * 1024 * 1024
 
-        private const val DIFFERENT_VERSIONS = "The two phones have different versions of the app. Put the same version on both, then try again."
+        const val DIFFERENT_VERSIONS = "The two phones have different versions of the app. Put the same version on both, then try again."
         private const val BOTH_THE_SAME = "Tap a different button on each phone: This phone has our money on one, Take the other phone's on the other."
 
+        private const val NOT_SHOWN = "The other phone hasn't shown it's the right one, so nothing was sent."
+        private const val NOT_PRIVATE = "The phones couldn't agree a private link, so nothing was sent. Try again with the two close together and no other phones pairing nearby."
+
         private const val HELLO = "hello"
-        private const val PROOF = "proof"
-        private const val PAIR = "pair"
+        private const val KEY = "key"
+        private const val READY = "ready"
+        private const val YES = "yes"
+        private const val NO = "no"
         private const val SNAPSHOT = "snapshot"
         private const val ADOPTED = "adopted"
         private const val WANT = "want"

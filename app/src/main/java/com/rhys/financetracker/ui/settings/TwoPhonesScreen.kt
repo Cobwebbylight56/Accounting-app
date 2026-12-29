@@ -88,7 +88,7 @@ private fun syncPermissions(): Array<String> = when {
 
 /**
  * Settings → Two phones: pair once, then sync whenever the two phones are
- * together. Both phones open this page and tap the same button.
+ * together.
  */
 @Composable
 fun TwoPhonesScreen(
@@ -130,13 +130,20 @@ fun TwoPhonesScreen(
         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
             Text(
                 text = "Keep both your phones up to date with each other. Hold them near each other, open this page on " +
-                    "both, and tap the same button. They talk over Bluetooth and Wi-Fi, so nothing goes through the " +
-                    "internet. Pictures of receipts come across too.",
+                    "both, with Bluetooth and Wi-Fi on. They talk straight to each other, so nothing goes through the " +
+                    "internet, and it's all encrypted so that only your two phones can read it. Pictures of receipts " +
+                    "come across too.",
                 style = MaterialTheme.typography.bodyMedium,
             )
 
             when (val now = state) {
-                PhoneSync.State.Looking -> Busy("Looking for the other phone… Open Two phones on it and tap the same button.") { viewModel.stop() }
+                is PhoneSync.State.Looking -> Busy(
+                    when (now.mode) {
+                        PhoneSync.Mode.SYNC -> "Looking for the other phone… Open Two phones on it and tap Sync now."
+                        PhoneSync.Mode.PAIR_HOST -> "Waiting for the other phone… On it, open Two phones and tap Take the other phone's."
+                        PhoneSync.Mode.PAIR_JOIN -> "Looking for the other phone… On it, open Two phones and tap This phone has our money."
+                    },
+                ) { viewModel.stop() }
                 is PhoneSync.State.Working -> Busy(now.what) { viewModel.stop() }
                 is PhoneSync.State.Done -> Note(now.summary, ok = true)
                 is PhoneSync.State.Failed -> Note(now.reason, ok = false)
@@ -144,7 +151,7 @@ fun TwoPhonesScreen(
             }
             permissionNote?.let { Note(it, ok = false) }
 
-            val busy = state == PhoneSync.State.Looking || state is PhoneSync.State.Working || state is PhoneSync.State.Confirm
+            val busy = state is PhoneSync.State.Looking || state is PhoneSync.State.Working || state is PhoneSync.State.Confirm
             // A phone that goes to sleep part-way drops the link.
             val view = LocalView.current
             DisposableEffect(busy) {
@@ -195,7 +202,7 @@ fun TwoPhonesScreen(
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(confirm.digits, style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.Bold)
-                    Text("It should be the same on ${confirm.otherName}. If it isn't, another phone is nearby: say No.")
+                    Text("Look at both screens. The other phone says it's ${confirm.otherName}, and should show exactly the same six digits. If it doesn't, say No: nothing has been sent.")
                 }
             },
             confirmButton = { TextButton(onClick = viewModel::digitsMatch) { Text("Yes, the same") } },

@@ -22,6 +22,17 @@ object ReleaseNotes {
     /** Every release, newest first. */
     val ALL: List<Release> = listOf(
         Release(
+            "2.19.0", LocalDate.of(2026, 12, 29), "Two phones: a new link, encrypted by the app",
+            listOf(
+                "Two phones finds and connects to the other phone in a new way, the one Tickit uses. Pairing, one phone waits and the other looks for it. If a try fails, it starts again by itself for up to two minutes instead of giving up.",
+                "Everything the phones send each other is now encrypted by the app itself, on top of the encryption the connection already has. The keys are made new for every sync and never sent or kept, so only your two phones can read it.",
+                "Pairing shows a six-digit code instead of four. It's the same on both screens only if the two phones are talking straight to each other; if it differs, say No. Nothing is sent until you've both said Yes.",
+                "Anything changed, cut short or repeated on the way is refused, and the sync stops.",
+                "If the phones can't connect, it says what to turn on or allow, and what the last problem was. Send that on if it keeps failing.",
+                "Put 2.19 on both phones: it can't talk to older versions. Phones already paired stay paired.",
+            ),
+        ),
+        Release(
             "2.18.0", LocalDate.of(2026, 12, 28), "Every statement kept, and sorted for you",
             listOf(
                 "Statements are kept: the file itself and every line on it. Open an account and tap a statement to see each line ticked off against your payments, or to open the file. They stay on this phone, in the app's own storage; opening one hands that file to the app you view it in.",

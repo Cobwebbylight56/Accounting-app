@@ -1151,13 +1151,13 @@ so it stands apart from Groceries. Breakdowns are kept in backups.
 
 **Settings → Two phones** keeps both your phones up to date with each other.
 They sync side by side, over Bluetooth and Wi-Fi: nothing goes through the
-internet or anyone's server, and the link between them is encrypted. Receipt
-pictures come across too.
+internet or anyone's server. Receipt pictures come across too.
 
-**Pairing, once.** Hold the phones close and open Two phones on both. On the
-phone with your household's records tap **This phone has our money**; on the
-other, **Take the other phone's**. Both screens show the same four digits —
-check they match, and tap **Yes, the same** on both. The other phone's own
+**Pairing, once.** Turn Bluetooth and Wi-Fi on, hold the phones close and open
+Two phones on both. On the phone with your household's records tap **This
+phone has our money**; on the other, **Take the other phone's**. Both screens
+show the same six digits — check they match, and tap **Yes, the same** on
+both. If they differ, tap **No**: nothing has been sent. The other phone's own
 records are replaced by the household; a copy is kept first, and Backup and
 restore can put it back for a week. The app asks to find nearby devices: it
 needs that to see the other phone, and doesn't read your location.
@@ -1173,6 +1173,19 @@ What you both have becomes one: a regular bill the app adds on both phones, a
 payment alerted on one that's on a statement on the other, or a person or
 category added on both. If you each used one name for two different
 categories, one of them becomes "Holiday (2)"; rename it as you like.
+
+**Kept private.** The app encrypts everything the phones send each other, on
+top of the encryption the connection has itself. Pairing, each phone works out
+the same secret, which is never sent; the six digits show nobody is in between.
+Every sync then makes new keys from that secret and forgets them afterwards. A
+phone without the secret gets nothing, and anything changed on the way is
+refused.
+
+**If they can't find each other.** The app keeps trying for two minutes, then
+says why. Check that Bluetooth and Wi-Fi are on for both phones, that both have
+the same version of the app, and that Nearby devices is allowed (Android's
+settings → Apps → Finance Tracker → Permissions). On Android 11 and older,
+Location has to be on as well.
 
 Keep the page open until both phones say **Synced**. If it stops part-way,
 just sync again: nothing goes in twice. Both phones need the same version of

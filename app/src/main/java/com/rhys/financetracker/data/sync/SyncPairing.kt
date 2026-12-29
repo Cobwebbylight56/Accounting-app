@@ -5,7 +5,6 @@ import android.content.SharedPreferences
 import androidx.security.crypto.EncryptedSharedPreferences
 import androidx.security.crypto.MasterKey
 import dagger.hilt.android.qualifiers.ApplicationContext
-import java.security.SecureRandom
 import javax.crypto.Mac
 import javax.crypto.spec.SecretKeySpec
 import javax.inject.Inject
@@ -14,10 +13,10 @@ import javax.inject.Singleton
 /**
  * Which phone this is, and which phone it syncs with.
  *
- * Pairing happens once, with both people checking the same four digits on
- * both screens; the household phone then hands the other a secret. Later
- * syncs prove each phone holds it before anything is sent, so a phone
- * nearby that merely calls itself the other one gets nothing. Kept in
+ * Pairing happens once, with both people checking the same six digits on
+ * both screens; each phone then works out the same secret, which is never
+ * sent (see SyncLock). Later syncs can't be read or joined without it, so a
+ * phone nearby that merely calls itself the other one gets nothing. Kept in
  * encrypted storage, as the PIN is.
  */
 @Singleton
@@ -47,12 +46,6 @@ class SyncPairing @Inject constructor(@ApplicationContext private val context: C
             if (prefs.getString(KEY_SECRET, null) == null) return null
             return Paired(other, prefs.getString(KEY_OTHER_NAME, null) ?: "The other phone", prefs.getLong(KEY_LAST, 0L).takeIf { it > 0 })
         }
-
-    /** A new secret, made by the household phone when pairing. */
-    fun newSecret(): String {
-        val bytes = ByteArray(32).also { SecureRandom().nextBytes(it) }
-        return bytes.joinToString("") { "%02x".format(it) }
-    }
 
     fun pair(otherDevice: String, otherName: String, secret: String) {
         prefs.edit()

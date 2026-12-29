@@ -40,7 +40,6 @@ class SyncConversationTest {
         var gaveHousehold = 0
 
         override val pairedDevice get() = paired
-        override fun newSecret() = "new-secret"
         override fun pair(device: String, name: String, secret: String) {
             paired = device
             this.secret = secret
@@ -68,21 +67,45 @@ class SyncConversationTest {
         override fun filesFor(name: String) = listOf(File(folder, name), File(folder, "$name.txt"))
         override fun placeFor(name: String) = File(folder, name).takeIf { '/' !in name && ".." !in name }
 
-        fun talk(mode: PhoneSync.Mode, link: String = "link") = SyncConversation(
-            mode, SyncConversation.Me(device, "Phone $device", dataVersion), this, this, this, link, { clock }, {},
+        /** The digits this phone last showed, and what its person says to them: null says nothing yet. */
+        var digits: String? = null
+        var says: Boolean? = true
+
+        fun talk(mode: PhoneSync.Mode, link: String = "link"): SyncConversation = SyncConversation(
+            mode, SyncConversation.Me(device, "Phone $device", dataVersion), this, this, this, link, { clock }, {}, { shown, _ -> digits = shown },
         )
+
+        suspend fun answer(talk: SyncConversation) {
+            if (digits == null) return
+            when (says) {
+                true -> talk.digitsMatch()
+                false -> talk.digitsDiffer()
+                null -> Unit
+            }
+        }
     }
 
-    /** Carries messages both ways until neither has anything left to say. */
-    private suspend fun carry(a: SyncConversation, b: SyncConversation) {
+    /** Carries messages both ways until neither has anything left to say. [seen] is what somebody listening in would get. */
+    private suspend fun carry(
+        a: SyncConversation,
+        b: SyncConversation,
+        phones: Pair<Phone, Phone>? = null,
+        seen: MutableList<ByteArray> = mutableListOf(),
+    ) {
         a.begin()
         b.begin()
         while (true) {
-            val fromA = a.outbox.tryReceive().getOrNull()?.also { b.receive(it.open()) }
-            val fromB = b.outbox.tryReceive().getOrNull()?.also { a.receive(it.open()) }
+            val fromA = a.outbox.tryReceive().getOrNull()?.open()?.readBytes()?.also { seen += it; b.receive(it.inputStream()) }
+            val fromB = b.outbox.tryReceive().getOrNull()?.open()?.readBytes()?.also { seen += it; a.receive(it.inputStream()) }
+            phones?.first?.answer(a)
+            phones?.second?.answer(b)
             if (fromA == null && fromB == null) return
         }
     }
+
+    /** One message carried by hand. */
+    private suspend fun pass(from: SyncConversation, to: SyncConversation): ByteArray =
+        from.outbox.receive().open().readBytes().also { to.receive(it.inputStream()) }
 
     private fun stops(saying: String, block: suspend () -> Unit) = runBlocking {
         try {
@@ -117,11 +140,14 @@ class SyncConversationTest {
         File(host.folder, "shop.jpg").writeText("picture")
         joiner.wants = setOf("shop.jpg")
         val (one, two) = host.talk(PhoneSync.Mode.PAIR_HOST) to joiner.talk(PhoneSync.Mode.PAIR_JOIN)
-        carry(one, two)
+        carry(one, two, host to joiner)
+        assertEquals("both screens show the same six digits", host.digits, joiner.digits)
+        assertTrue(Regex("\\d{3} \\d{3}").matches(host.digits.orEmpty()))
         assertEquals(listOf("adopted a"), joiner.got)
         assertTrue(host.got.isEmpty())
-        assertEquals("b" to "new-secret", host.paired to host.secret)
-        assertEquals("a" to "new-secret", joiner.paired to joiner.secret)
+        assertEquals("b" to "a", host.paired to joiner.paired)
+        assertEquals("both worked out the same secret", host.secret, joiner.secret)
+        assertEquals(64, host.secret?.length)
         assertEquals("the joiner's own household isn't sent", 0, joiner.gaveHousehold)
         assertTrue(File(joiner.folder, "shop.jpg").isFile)
         assertTrue(one.otherFinished && two.otherFinished)
@@ -131,7 +157,7 @@ class SyncConversationTest {
     fun `a household that didn't go in leaves neither phone paired`() {
         val host = Phone("a")
         val joiner = Phone("b").apply { adoptFails = true }
-        stops("Could not take") { carry(host.talk(PhoneSync.Mode.PAIR_HOST), joiner.talk(PhoneSync.Mode.PAIR_JOIN)) }
+        stops("Could not take") { carry(host.talk(PhoneSync.Mode.PAIR_HOST), joiner.talk(PhoneSync.Mode.PAIR_JOIN), host to joiner) }
         assertNull(host.paired)
         assertNull(joiner.paired)
     }
@@ -163,6 +189,10 @@ class SyncConversationTest {
         assertEquals(0, a.gaveHousehold + b.gaveHousehold)
     }
 
+    private fun raw(type: String, header: JSONObject = JSONObject().put("length", 0)) = java.io.ByteArrayOutputStream().also {
+        java.io.DataOutputStream(it).apply { writeUTF(type); writeUTF(header.toString()) }
+    }.toByteArray()
+
     @Test
     fun `asking for pictures or giving a household before proving it is refused`() {
         val (a, b) = pair()
@@ -170,13 +200,105 @@ class SyncConversationTest {
         val talk = a.talk(PhoneSync.Mode.SYNC)
         stops("hasn't shown") {
             other.begin()
-            talk.receive(other.outbox.receive().open())
+            pass(other, talk)
             // "want" with no names, straight after hello.
-            val bytes = java.io.ByteArrayOutputStream().also {
-                java.io.DataOutputStream(it).apply { writeUTF("want"); writeUTF(JSONObject().put("length", 0).toString()) }
-            }.toByteArray()
-            talk.receive(ByteArrayInputStream(bytes))
+            talk.receive(ByteArrayInputStream(raw("want")))
         }
+    }
+
+    @Test
+    fun `once there's a lock, a message that isn't sealed is refused`() {
+        val (a, b) = pair()
+        val (one, two) = a.talk(PhoneSync.Mode.SYNC) to b.talk(PhoneSync.Mode.SYNC)
+        stops("couldn't prove") {
+            one.begin()
+            two.begin()
+            repeat(2) {
+                pass(one, two)
+                pass(two, one)
+            }
+            one.receive(ByteArrayInputStream(raw("ready")))
+        }
+        assertEquals(0, a.gaveHousehold)
+    }
+
+    @Test
+    fun `nothing about the household can be read on the way`() = runBlocking {
+        val (a, b) = pair()
+        File(a.folder, "shop.jpg").writeText("MILK 1.20 ".repeat(20_000))
+        b.wants = setOf("shop.jpg")
+        val seen = mutableListOf<ByteArray>()
+        carry(a.talk(PhoneSync.Mode.SYNC), b.talk(PhoneSync.Mode.SYNC), seen = seen)
+        assertTrue(b.have("shop.jpg"))
+        val open = seen.map { String(it, Charsets.ISO_8859_1) }
+        // Each phone's hello and key, and then nothing that can be read.
+        assertEquals(4, open.count { "promise" in it || it.drop(2).startsWith("key") })
+        for (word in listOf("snapshot", "shop.jpg", "MILK", "ready")) assertTrue(word, open.none { word in it })
+        assertTrue("the secret isn't sent", open.none { a.secret!! == it })
+    }
+
+    @Test
+    fun `pairing waits for both people to say the digits match`() = runBlocking {
+        for ((here, there) in listOf(true to null, null to true, null to null)) {
+            val host = Phone("a").apply { says = here }
+            val joiner = Phone("b").apply { says = there }
+            carry(host.talk(PhoneSync.Mode.PAIR_HOST), joiner.talk(PhoneSync.Mode.PAIR_JOIN), host to joiner)
+            assertEquals(0, host.gaveHousehold)
+            assertTrue(joiner.got.isEmpty())
+            assertNull(host.paired)
+            assertNull(joiner.paired)
+        }
+    }
+
+    @Test
+    fun `saying the digits differ stops the other phone too`() {
+        val host = Phone("a")
+        val joiner = Phone("b").apply { says = false }
+        stops("codes don't match") { carry(host.talk(PhoneSync.Mode.PAIR_HOST), joiner.talk(PhoneSync.Mode.PAIR_JOIN), host to joiner) }
+        assertEquals(0, host.gaveHousehold)
+        assertNull(host.paired)
+    }
+
+    @Test
+    fun `somebody in the middle of pairing makes the two screens differ`() = runBlocking {
+        // They play the other phone to each, with keys of their own.
+        val host = Phone("a").apply { says = null }
+        val joiner = Phone("b").apply { says = null }
+        val fakeJoiner = Phone("b").apply { says = null }
+        val fakeHost = Phone("a").apply { says = null }
+        carry(host.talk(PhoneSync.Mode.PAIR_HOST), fakeJoiner.talk(PhoneSync.Mode.PAIR_JOIN))
+        carry(fakeHost.talk(PhoneSync.Mode.PAIR_HOST), joiner.talk(PhoneSync.Mode.PAIR_JOIN))
+        assertFalse(host.digits == joiner.digits)
+    }
+
+    @Test
+    fun `a key that isn't the one promised is refused`() {
+        val host = Phone("a").talk(PhoneSync.Mode.PAIR_HOST)
+        val joiner = Phone("b").talk(PhoneSync.Mode.PAIR_JOIN)
+        stops("private link") {
+            joiner.begin()
+            pass(joiner, host)
+            host.receive(ByteArrayInputStream(raw("key", JSONObject().put("key", SyncLock.Handshake().key))))
+        }
+    }
+
+    @Test
+    fun `a message changed on the way stops it, and doesn't go in`() {
+        val (a, b) = pair()
+        val (one, two) = a.talk(PhoneSync.Mode.SYNC) to b.talk(PhoneSync.Mode.SYNC)
+        stops("changed or damaged") {
+            one.begin()
+            two.begin()
+            // Hello, key, ready.
+            repeat(3) {
+                pass(one, two)
+                pass(two, one)
+            }
+            val household = one.outbox.receive().open().readBytes()
+            household[household.size / 2] = (household[household.size / 2] + 1).toByte()
+            two.receive(household.inputStream())
+        }
+        assertTrue(b.got.isEmpty())
     }
 
     @Test
@@ -209,6 +331,7 @@ class SyncConversationTest {
                     val bytes = it.open().use(InputStream::readBytes)
                     // The picture is the only message this long.
                     cut = bytes.size > 5_000
+                    assertFalse("a picture is streamed", cut && it.short)
                     two.receive(ByteArrayInputStream(if (cut) bytes.copyOf(bytes.size - 1_000) else bytes))
                 }
                 two.outbox.tryReceive().getOrNull()?.let { one.receive(it.open()) }
